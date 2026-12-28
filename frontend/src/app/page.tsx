@@ -8,7 +8,7 @@ import { HitlBanner } from "@/components/HitlBanner";
 import { IntakeBar } from "@/components/IntakeBar";
 import { OrchestrationDag } from "@/components/OrchestrationDag";
 import { StatusFooter } from "@/components/StatusFooter";
-import { TopBar } from "@/components/TopBar";
+import { TopBar, type HealthPhase } from "@/components/TopBar";
 import { TraceWaterfall } from "@/components/TraceWaterfall";
 import { useTheme } from "@/hooks/useTheme";
 import { useTraceStream } from "@/hooks/useTraceStream";
@@ -24,7 +24,9 @@ import type {
 export default function TraceMedicWorkbenchPage() {
   const { theme, toggleTheme } = useTheme();
   const [health, setHealth] = useState<HealthReadyResponse | null>(null);
-  const [healthError, setHealthError] = useState(false);
+  const [healthPhase, setHealthPhase] = useState<HealthPhase>(
+    isApiConfigured ? "checking" : "error"
+  );
   const [liveRateLimit, setLiveRateLimit] = useState<GitHubRateLimit>({
     remaining: null,
     limit: null,
@@ -58,37 +60,68 @@ export default function TraceMedicWorkbenchPage() {
   } = useTraceStream(handleRateLimit);
 
   useEffect(() => {
+    if (!isApiConfigured) {
+      setHealthPhase("error");
+      return;
+    }
+
     let active = true;
+    let consecutiveFailures = 0;
+    let presetsHydrated = false;
+    let timerId: number | undefined;
+
+    const hydratePresets = () => {
+      if (presetsHydrated) return;
+      getPresets()
+        .then((list) => {
+          if (active && Array.isArray(list) && list.length > 0) {
+            presetsHydrated = true;
+            setPresets(list);
+          }
+        })
+        .catch(() => {
+          // Keep initial verified preset URLs until backend wakes
+        });
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      if (!active) return;
+      timerId = window.setTimeout(pollHealth, delayMs);
+    };
+
     const pollHealth = async () => {
       try {
         const res = await getHealthReady();
         if (!active) return;
+        consecutiveFailures = 0;
         setHealth(res);
-        setHealthError(false);
+        setHealthPhase("ready");
         if (res.github_rate_limit?.remaining !== null) {
           setLiveRateLimit(res.github_rate_limit);
         }
+        hydratePresets();
+        scheduleNext(30000);
       } catch {
         if (!active) return;
-        setHealthError(true);
+        consecutiveFailures += 1;
+        if (consecutiveFailures <= 8) {
+          // Cold-start window (~50s): show calm waking state and retry every 6s.
+          setHealthPhase("waking");
+          scheduleNext(6000);
+        } else {
+          setHealthPhase("error");
+          scheduleNext(15000);
+        }
       }
     };
-    pollHealth();
-    const timer = window.setInterval(pollHealth, 30000);
 
-    getPresets()
-      .then((list) => {
-        if (active && Array.isArray(list) && list.length > 0) {
-          setPresets(list);
-        }
-      })
-      .catch(() => {
-        // Keep initial verified preset URLs
-      });
+    pollHealth();
 
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
     };
   }, []);
 
@@ -106,7 +139,7 @@ export default function TraceMedicWorkbenchPage() {
     >
       <TopBar
         health={health}
-        healthError={healthError}
+        healthPhase={healthPhase}
         rateLimit={liveRateLimit}
         activeModel={snapshot.active_model}
         fallbackActive={snapshot.fallback_active}

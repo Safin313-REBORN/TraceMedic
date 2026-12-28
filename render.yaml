@@ -8,6 +8,7 @@ services:
   - type: web
     name: tracemedic-backend
     runtime: docker
+    plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health/ready

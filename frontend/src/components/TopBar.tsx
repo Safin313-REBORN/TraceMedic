@@ -5,9 +5,11 @@ import type { ThemeMode } from "@/hooks/useTheme";
 import type { GitHubRateLimit, HealthReadyResponse } from "@/lib/types";
 import { safeExternalUrl } from "@/lib/url";
 
+export type HealthPhase = "checking" | "waking" | "ready" | "error";
+
 interface TopBarProps {
   health: HealthReadyResponse | null;
-  healthError: boolean;
+  healthPhase: HealthPhase;
   rateLimit: GitHubRateLimit;
   activeModel: string | null;
   fallbackActive: boolean;
@@ -17,14 +19,16 @@ interface TopBarProps {
 
 export function TopBar({
   health,
-  healthError,
+  healthPhase,
   rateLimit,
   activeModel,
   fallbackActive,
   theme,
   onToggleTheme,
 }: TopBarProps) {
-  const isReady = health?.status === "ok" && !healthError;
+  const isReady = health?.status === "ok" && healthPhase === "ready";
+  const isWaking = healthPhase === "waking";
+  const isError = healthPhase === "error";
   const effectiveLimit = rateLimit.remaining !== null ? rateLimit : health?.github_rate_limit;
   const remaining = effectiveLimit?.remaining ?? null;
   const limit = effectiveLimit?.limit ?? null;
@@ -98,28 +102,58 @@ export function TopBar({
         <div
           className="flex items-center gap-1.5 rounded-[6px] border px-2 py-1 text-[11px] font-medium"
           style={{
-            background: isReady ? "var(--status-success-bg)" : healthError ? "var(--status-danger-bg)" : "var(--status-neutral-bg)",
-            borderColor: isReady ? "var(--status-success-border)" : healthError ? "var(--status-danger-border)" : "var(--status-neutral-border)",
-            color: isReady ? "var(--status-success-fg)" : healthError ? "var(--status-danger-fg)" : "var(--status-neutral-fg)",
+            background: isReady
+              ? "var(--status-success-bg)"
+              : isWaking
+                ? "var(--status-warning-bg)"
+                : isError
+                  ? "var(--status-danger-bg)"
+                  : "var(--status-neutral-bg)",
+            borderColor: isReady
+              ? "var(--status-success-border)"
+              : isWaking
+                ? "var(--status-warning-border)"
+                : isError
+                  ? "var(--status-danger-border)"
+                  : "var(--status-neutral-border)",
+            color: isReady
+              ? "var(--status-success-fg)"
+              : isWaking
+                ? "var(--status-warning-fg)"
+                : isError
+                  ? "var(--status-danger-fg)"
+                  : "var(--status-neutral-fg)",
           }}
           title={
-            health
+            health && isReady
               ? `Postgres: ${health.postgres} · Checkpointer: ${health.checkpointer} · LLM Key: ${health.llm_configured ? "configured" : "missing"}`
-              : "Checking /health/ready"
+              : isWaking
+                ? "Render free-tier backend may take 30–60s to wake from sleep. Retrying /health/ready automatically."
+                : isError
+                  ? "Backend /health/ready unreachable after multiple retries."
+                  : "Checking /health/ready"
           }
         >
           <span
-            className="h-2 w-2 rounded-full"
+            className={isWaking ? "tm-pulse-dot h-2 w-2 rounded-full" : "h-2 w-2 rounded-full"}
             style={{
               background: isReady
                 ? "var(--status-success-fg)"
-                : healthError
-                  ? "var(--status-danger-fg)"
-                  : "var(--text-muted)",
+                : isWaking
+                  ? "var(--status-warning-fg)"
+                  : isError
+                    ? "var(--status-danger-fg)"
+                    : "var(--text-muted)",
             }}
           />
           <span className="hidden whitespace-nowrap md:inline">
-            {isReady ? "API + Postgres" : healthError ? "Backend Unreachable" : "Checking…"}
+            {isReady
+              ? "API + Postgres"
+              : isWaking
+                ? "Waking backend…"
+                : isError
+                  ? "Backend Unreachable"
+                  : "Checking…"}
           </span>
         </div>
 
