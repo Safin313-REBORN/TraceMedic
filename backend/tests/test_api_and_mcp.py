@@ -161,3 +161,36 @@ async def test_rate_limiting_and_sse_headers_with_last_event_id_replay(
                 body = (await resp.aread()).decode("utf-8")
                 assert f"id: {ev1['seq']}" not in body
                 assert f"id: {ev2['seq']}" in body
+
+
+@pytest.mark.asyncio
+async def test_recent_runs_history_endpoint(pg_pool, test_settings: Settings) -> None:
+    app = create_app(settings=test_settings)
+    async with LifespanManager(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            empty = await client.get("/api/runs")
+            assert empty.status_code == 200
+            assert empty.json() == []
+
+            repo = app.state.repository
+            await repo.create_run(
+                thread_id="thd_history_run_00001",
+                repo_url="https://github.com/pallets/itsdangerous/issues/429",
+                status="completed",
+                chaos_config={},
+            )
+            await repo.create_run(
+                thread_id="thd_history_run_00002",
+                repo_url="https://github.com/encode/httpx/pull/45",
+                status="interrupted",
+                chaos_config={"inject_429": True},
+            )
+
+            listed = await client.get("/api/runs?limit=5")
+            assert listed.status_code == 200
+            items = listed.json()
+            assert len(items) == 2
+            assert items[0]["thread_id"] == "thd_history_run_00002"
+            assert items[0]["status"] == "interrupted"
+            assert set(items[0].keys()) == {"thread_id", "repo_url", "status", "created_at"}

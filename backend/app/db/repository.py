@@ -149,6 +149,29 @@ class TraceRepository:
             row = await cur.fetchone()
             return dict(row) if row else None
 
+    async def list_recent_runs(self, limit: int = 10) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(limit, 50))
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT thread_id, repo_url, status, created_at
+                FROM run_metadata
+                ORDER BY updated_at DESC
+                LIMIT %s
+                """,
+                (safe_limit,),
+            )
+            rows = await cur.fetchall()
+            return [
+                {
+                    "thread_id": r["thread_id"],
+                    "repo_url": r["repo_url"],
+                    "status": r["status"],
+                    "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+                }
+                for r in rows
+            ]
+
     async def append_run_event(self, *, thread_id: str, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
         safe_payload = _bound_payload_size(payload)
         async with self.pool.connection() as conn, conn.cursor() as cur:

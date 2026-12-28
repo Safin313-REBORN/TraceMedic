@@ -14,6 +14,7 @@ interface IntakeBarProps {
   onChaosChange: (next: ChaosConfig) => void;
   isRunning: boolean;
   isSubmitting: boolean;
+  backendWaking?: boolean;
   onRun: () => void;
   onCancel: () => void;
 }
@@ -28,6 +29,7 @@ export function IntakeBar({
   onChaosChange,
   isRunning,
   isSubmitting,
+  backendWaking = false,
   onRun,
   onCancel,
 }: IntakeBarProps) {
@@ -93,8 +95,8 @@ export function IntakeBar({
           >
             Incident Target
           </label>
-          <span className="font-mono-tabular hidden text-[11px] sm:inline" style={{ color: "var(--text-muted)" }}>
-            Ctrl/Cmd + Enter to run
+          <span className="font-mono-tabular hidden text-[11px] sm:inline" style={{ color: backendWaking ? "var(--status-warning-fg)" : "var(--text-muted)" }}>
+            {backendWaking ? "Backend waking up — ready in ~30s" : "Ctrl/Cmd + Enter to run"}
           </span>
         </div>
 
@@ -105,7 +107,7 @@ export function IntakeBar({
             value={repoUrl}
             onChange={(e) => onRepoUrlChange(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="https://github.com/owner/repo/issues/123"
+            placeholder="https://github.com/owner/repo/issues/123 (or /pull/45 or /owner/repo)"
             className="font-mono-tabular tm-transition h-[38px] min-w-0 flex-1 rounded-[6px] border px-3 text-[12px]"
             style={{
               background: "var(--bg-subtle)",

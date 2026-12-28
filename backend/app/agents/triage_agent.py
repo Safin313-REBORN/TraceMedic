@@ -6,6 +6,7 @@ from app.agents.llm_router import (
     Chaos429Tracker,
     LLMCallOutcome,
     ModelOverrideFn,
+    build_google_low_thinking_settings,
     run_agent_with_fallback,
 )
 from app.schemas import IncidentBrief
@@ -36,7 +37,7 @@ async def run_triage_agent(
     inject_429: bool = False,
     chaos_tracker: Chaos429Tracker | None = None,
     tokens_used_so_far: int = 0,
-    max_run_tokens: int = 25000,
+    max_run_tokens: int = 60000,
     on_warning_event: Any = None,
     model_override: ModelOverrideFn | None = None,
 ) -> LLMCallOutcome:
@@ -65,6 +66,7 @@ async def run_triage_agent(
         chaos_tracker=chaos_tracker,
         tokens_used_so_far=tokens_used_so_far,
         max_run_tokens=max_run_tokens,
+        model_settings=build_google_low_thinking_settings(primary_model),
         on_warning_event=on_warning_event,
         model_override=model_override,
     )

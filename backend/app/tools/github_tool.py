@@ -208,6 +208,53 @@ class GitHubClient:
             retries,
         )
 
+    async def fetch_pull_request(
+        self,
+        owner: str,
+        repo: str,
+        pr_number: int,
+        *,
+        thread_id: str = "global",
+        inject_timeout: bool = False,
+        on_retry_event: Callable[[int, str, int | None], Awaitable[None]] | None = None,
+    ) -> tuple[dict[str, Any], int, int]:
+        pr_data, status, retries = await self._get(
+            f"/repos/{owner}/{repo}/pulls/{pr_number}",
+            thread_id=thread_id,
+            inject_timeout=inject_timeout,
+            on_retry_event=on_retry_event,
+        )
+        changed_files: list[str] = []
+        try:
+            files_data, _, _ = await self._get(
+                f"/repos/{owner}/{repo}/pulls/{pr_number}/files?per_page=20",
+                thread_id=thread_id,
+            )
+            if isinstance(files_data, list):
+                changed_files = [
+                    str(item["filename"])
+                    for item in files_data
+                    if isinstance(item, dict) and item.get("filename")
+                ][:20]
+        except (GitHubApiError, httpx.HTTPError, ValueError) as exc:
+            logger.debug("Could not fetch PR #%s files for %s/%s: %s", pr_number, owner, repo, exc)
+        return (
+            {
+                "number": pr_data.get("number", pr_number),
+                "is_pr": True,
+                "title": pr_data.get("title") or "",
+                "body": pr_data.get("body") or "",
+                "state": pr_data.get("state") or "open",
+                "html_url": pr_data.get("html_url") or f"https://github.com/{owner}/{repo}/pull/{pr_number}",
+                "labels": [lb.get("name", "") for lb in (pr_data.get("labels") or []) if isinstance(lb, dict)],
+                "head_ref": (pr_data.get("head") or {}).get("ref") or "",
+                "base_ref": (pr_data.get("base") or {}).get("ref") or "",
+                "changed_files": changed_files,
+            },
+            status,
+            retries,
+        )
+
     async def fetch_repo_tree(
         self,
         owner: str,

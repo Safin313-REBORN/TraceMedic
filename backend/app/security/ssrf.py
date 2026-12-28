@@ -22,6 +22,7 @@ class ParsedGitHubTarget:
     owner: str
     repo: str
     issue_number: int | None
+    pr_number: int | None
     target_path: str | None
     ref: str | None
     canonical_url: str
@@ -92,6 +93,7 @@ def validate_github_url(raw_url: str) -> ParsedGitHubTarget:
         raise SSRFViolationError("SSRF Guardrail: Invalid GitHub owner or repository name.")
 
     issue_number: int | None = None
+    pr_number: int | None = None
     target_path: str | None = None
     ref: str | None = None
 
@@ -102,6 +104,13 @@ def validate_github_url(raw_url: str) -> ParsedGitHubTarget:
         if issue_number <= 0:
             raise SSRFViolationError("Issue number must be a positive integer.")
         canonical_url = f"https://github.com/{owner}/{repo}/issues/{issue_number}"
+    elif len(parts) >= 4 and parts[2] == "pull":
+        if not parts[3].isdigit():
+            raise SSRFViolationError("Pull request number must be a positive integer.")
+        pr_number = int(parts[3])
+        if pr_number <= 0:
+            raise SSRFViolationError("Pull request number must be a positive integer.")
+        canonical_url = f"https://github.com/{owner}/{repo}/pull/{pr_number}"
     elif len(parts) >= 5 and parts[2] == "blob":
         ref = parts[3]
         file_parts = parts[4:]
@@ -116,6 +125,7 @@ def validate_github_url(raw_url: str) -> ParsedGitHubTarget:
         owner=owner,
         repo=repo,
         issue_number=issue_number,
+        pr_number=pr_number,
         target_path=target_path,
         ref=ref,
         canonical_url=canonical_url,

@@ -1,8 +1,9 @@
 "use client";
 
-import { Github, Moon, Sun } from "lucide-react";
+import { Github, History, Moon, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { ThemeMode } from "@/hooks/useTheme";
-import type { GitHubRateLimit, HealthReadyResponse } from "@/lib/types";
+import type { GitHubRateLimit, HealthReadyResponse, RunSummaryItem } from "@/lib/types";
 import { safeExternalUrl } from "@/lib/url";
 
 export type HealthPhase = "checking" | "waking" | "ready" | "error";
@@ -15,6 +16,9 @@ interface TopBarProps {
   fallbackActive: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  recentRuns: RunSummaryItem[];
+  onRefreshRuns: () => void;
+  onSelectRun: (threadId: string) => void;
 }
 
 export function TopBar({
@@ -25,7 +29,31 @@ export function TopBar({
   fallbackActive,
   theme,
   onToggleTheme,
+  recentRuns,
+  onRefreshRuns,
+  onSelectRun,
 }: TopBarProps) {
+  const [runsOpen, setRunsOpen] = useState(false);
+  const runsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!runsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRunsOpen(false);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (runsRef.current && !runsRef.current.contains(e.target as Node)) {
+        setRunsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onClick);
+    };
+  }, [runsOpen]);
+
   const isReady = health?.status === "ok" && healthPhase === "ready";
   const isWaking = healthPhase === "waking";
   const isError = healthPhase === "error";
@@ -187,6 +215,101 @@ export function TopBar({
         </div>
 
         <div className="mx-0.5 hidden h-5 w-px sm:block" style={{ background: "var(--border-subtle)" }} />
+
+        <div className="relative" ref={runsRef}>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !runsOpen;
+              setRunsOpen(next);
+              if (next) onRefreshRuns();
+            }}
+            aria-expanded={runsOpen}
+            title="Recent persisted PostgreSQL runs"
+            className="tm-transition flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] border px-2.5 text-[11px] font-medium"
+            style={{
+              background: runsOpen ? "var(--bg-subtle)" : "var(--bg-surface)",
+              borderColor: runsOpen ? "var(--border-strong)" : "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <History size={13} strokeWidth={1.75} />
+            <span className="hidden sm:inline">Recent Runs</span>
+          </button>
+
+          {runsOpen && (
+            <div
+              className="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-[8px] border"
+              style={{
+                background: "var(--bg-elevated)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "var(--shadow-popover)",
+              }}
+            >
+              <div
+                className="flex items-center justify-between border-b px-3 py-2 text-[10px] font-semibold tracking-[0.04em] uppercase"
+                style={{
+                  background: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <span>Recent Runs (PostgreSQL)</span>
+                <span className="font-mono-tabular">{recentRuns.length}</span>
+              </div>
+              {recentRuns.length === 0 ? (
+                <div className="px-3 py-4 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+                  No runs yet
+                </div>
+              ) : (
+                <ul className="tm-scroll max-h-64 divide-y overflow-y-auto" style={{ borderColor: "var(--border-subtle)" }}>
+                  {recentRuns.map((run) => {
+                    const shortRepo = run.repo_url.replace(/^https:\/\/github\.com\//, "");
+                    const statusColor =
+                      run.status === "completed"
+                        ? "var(--status-success-fg)"
+                        : run.status === "interrupted"
+                          ? "var(--status-warning-fg)"
+                          : run.status === "failed" || run.status === "blocked"
+                            ? "var(--status-danger-fg)"
+                            : "var(--text-secondary)";
+                    return (
+                      <li key={run.thread_id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectRun(run.thread_id);
+                            setRunsOpen(false);
+                          }}
+                          className="tm-transition flex w-full cursor-pointer flex-col gap-0.5 px-3 py-2 text-left hover:opacity-90"
+                          style={{ background: "transparent" }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="font-mono-tabular truncate text-[11px] font-medium"
+                              style={{ color: "var(--text-primary)" }}
+                            >
+                              {shortRepo}
+                            </span>
+                            <span
+                              className="font-mono-tabular shrink-0 text-[10px] font-semibold uppercase"
+                              style={{ color: statusColor }}
+                            >
+                              {run.status}
+                            </span>
+                          </div>
+                          <span className="font-mono-tabular truncate text-[10px]" style={{ color: "var(--text-muted)" }}>
+                            {run.thread_id}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
 
         <button
           type="button"

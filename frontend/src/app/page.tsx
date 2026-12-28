@@ -12,13 +12,14 @@ import { TopBar, type HealthPhase } from "@/components/TopBar";
 import { TraceWaterfall } from "@/components/TraceWaterfall";
 import { useTheme } from "@/hooks/useTheme";
 import { useTraceStream } from "@/hooks/useTraceStream";
-import { getHealthReady, getPresets, isApiConfigured } from "@/lib/api";
+import { getHealthReady, getPresets, isApiConfigured, listRecentRuns } from "@/lib/api";
 import { INITIAL_LIVE_PRESETS } from "@/lib/presets";
 import type {
   ChaosConfig,
   GitHubRateLimit,
   HealthReadyResponse,
   PresetItem,
+  RunSummaryItem,
 } from "@/lib/types";
 
 export default function TraceMedicWorkbenchPage() {
@@ -34,6 +35,7 @@ export default function TraceMedicWorkbenchPage() {
   });
 
   const [presets, setPresets] = useState<PresetItem[]>(INITIAL_LIVE_PRESETS);
+  const [recentRuns, setRecentRuns] = useState<RunSummaryItem[]>([]);
   const [repoUrl, setRepoUrl] = useState("");
   const [stackTrace, setStackTrace] = useState("");
   const [chaosConfig, setChaosConfig] = useState<ChaosConfig>({
@@ -56,8 +58,20 @@ export default function TraceMedicWorkbenchPage() {
     startRun,
     resumeRun,
     cancelRun,
+    loadThread,
     dismissError,
   } = useTraceStream(handleRateLimit);
+
+  const refreshRecentRuns = useCallback(() => {
+    if (!isApiConfigured) return;
+    listRecentRuns(10)
+      .then((list) => {
+        if (Array.isArray(list)) setRecentRuns(list);
+      })
+      .catch(() => {
+        // Ignore transient cold-start failure
+      });
+  }, []);
 
   useEffect(() => {
     if (!isApiConfigured) {
@@ -100,14 +114,15 @@ export default function TraceMedicWorkbenchPage() {
           setLiveRateLimit(res.github_rate_limit);
         }
         hydratePresets();
+        refreshRecentRuns();
         scheduleNext(30000);
       } catch {
         if (!active) return;
         consecutiveFailures += 1;
-        if (consecutiveFailures <= 8) {
-          // Cold-start window (~50s): show calm waking state and retry every 6s.
+        if (consecutiveFailures <= 15) {
+          // Cold-start window (60s): show calm waking state and retry every 4s.
           setHealthPhase("waking");
-          scheduleNext(6000);
+          scheduleNext(4000);
         } else {
           setHealthPhase("error");
           scheduleNext(15000);
@@ -123,7 +138,7 @@ export default function TraceMedicWorkbenchPage() {
         window.clearTimeout(timerId);
       }
     };
-  }, []);
+  }, [refreshRecentRuns]);
 
   const isRunning = snapshot.status === "running" || snapshot.status === "queued";
 
@@ -145,6 +160,9 @@ export default function TraceMedicWorkbenchPage() {
         fallbackActive={snapshot.fallback_active}
         theme={theme}
         onToggleTheme={toggleTheme}
+        recentRuns={recentRuns}
+        onRefreshRuns={refreshRecentRuns}
+        onSelectRun={loadThread}
       />
 
       <IntakeBar
@@ -157,6 +175,7 @@ export default function TraceMedicWorkbenchPage() {
         onChaosChange={setChaosConfig}
         isRunning={isRunning}
         isSubmitting={isSubmitting}
+        backendWaking={healthPhase === "waking"}
         onRun={handleRun}
         onCancel={cancelRun}
       />

@@ -3,6 +3,7 @@ import type {
   HealthReadyResponse,
   PresetItem,
   RunSnapshot,
+  RunSummaryItem,
   StructuredError,
 } from "./types";
 
@@ -52,7 +53,27 @@ async function parseError(res: Response): Promise<StructuredError> {
 
 export async function getHealthReady(): Promise<HealthReadyResponse> {
   const base = assertApiBase();
-  const res = await fetch(`${base}/health/ready`, { cache: "no-store" });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${base}/health/ready`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw await parseError(res);
+    }
+    return res.json();
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export async function listRecentRuns(limit = 10): Promise<RunSummaryItem[]> {
+  const base = assertApiBase();
+  const res = await fetch(`${base}/api/runs?limit=${encodeURIComponent(String(limit))}`, {
+    cache: "no-store",
+  });
   if (!res.ok) {
     throw await parseError(res);
   }

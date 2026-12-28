@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import difflib
 import json
 import re
 import shutil
@@ -11,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from app.schemas import VerificationReport
+from app.schemas import FileEdit, VerificationReport
 from app.security.redactor import scan_secrets
 
 HUNK_HEADER_RE = re.compile(r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@")
@@ -39,6 +40,77 @@ def _validate_safe_rel_path(rel_path: str) -> str | None:
     if any(p in {"", ".", ".."} for p in parts):
         return f"Forbidden traversal path in diff: '{rel_path}'."
     return None
+
+
+def build_unified_diff_from_edits(
+    original_files: dict[str, str],
+    edits: list[FileEdit],
+) -> tuple[str, list[str], list[str]]:
+    """Deterministically apply structured FileEdits and emit a git-apply-valid unified diff."""
+    if not edits:
+        return "", [], ["No structured file edits provided."]
+
+    working: dict[str, str] = {}
+    errors: list[str] = []
+    touched: list[str] = []
+
+    for idx, edit in enumerate(edits, start=1):
+        rel_path = _normalize_diff_path(edit.file_path)
+        path_err = _validate_safe_rel_path(rel_path)
+        if path_err:
+            errors.append(f"Edit {idx}: {path_err}")
+            continue
+        if rel_path not in original_files:
+            errors.append(
+                f"Edit {idx}: Target file '{rel_path}' is not in the fetched repository allowlist."
+            )
+            continue
+
+        current = working.get(rel_path, original_files[rel_path])
+        if edit.original_snippet not in current:
+            errors.append(
+                f"Edit {idx}: Exact original_snippet not found in '{rel_path}'. "
+                "Copy verbatim lines from the fetched file."
+            )
+            continue
+
+        updated = current.replace(edit.original_snippet, edit.replacement_snippet, 1)
+        working[rel_path] = updated
+        if rel_path not in touched:
+            touched.append(rel_path)
+
+    if errors:
+        return "", [], errors
+
+    chunks: list[str] = []
+    for rel_path in touched:
+        orig_text = original_files[rel_path]
+        new_text = working[rel_path]
+        if orig_text == new_text:
+            continue
+        # Ensure clean trailing newlines so git apply never fails on missing EOF markers.
+        orig_lines = orig_text.splitlines(keepends=True)
+        new_lines = new_text.splitlines(keepends=True)
+        if orig_lines and not orig_lines[-1].endswith("\n"):
+            orig_lines[-1] += "\n"
+        if new_lines and not new_lines[-1].endswith("\n"):
+            new_lines[-1] += "\n"
+        diff_lines = list(
+            difflib.unified_diff(
+                orig_lines,
+                new_lines,
+                fromfile=f"a/{rel_path}",
+                tofile=f"b/{rel_path}",
+                n=3,
+            )
+        )
+        if diff_lines:
+            chunks.append("".join(diff_lines))
+
+    unified = "\n".join(chunks)
+    if not unified.strip():
+        return "", [], ["Structured edits produced no effective diff changes."]
+    return unified, touched, []
 
 
 def apply_unified_diff(original_files: dict[str, str], unified_diff: str) -> tuple[dict[str, str], list[str]]:

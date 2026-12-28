@@ -31,7 +31,10 @@ from app.security.ssrf import validate_github_url
 from app.tools.github_tool import GitHubApiError, GitHubClient
 from app.tools.http_client import ChaosTimeoutTracker, execute_idempotent_tool
 from app.tools.osv_tool import OsvClient
-from app.tools.sandbox_verifier import verify_unified_diff_in_sandbox
+from app.tools.sandbox_verifier import (
+    build_unified_diff_from_edits,
+    verify_unified_diff_in_sandbox,
+)
 
 MANIFEST_NAMES = {"requirements.txt", "pyproject.toml", "package.json", "go.mod"}
 
@@ -186,26 +189,44 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
         )
         spans.append(await deps.emit_span(thread_id, sp_meta))
 
-        # 3. Fetch issue (idempotent)
+        # 3. Fetch issue OR pull request (idempotent)
         t_issue = _now_ms()
-        issue, key_issue, dedup_issue, status_issue, retries_issue = await execute_idempotent_tool(
-            repository=deps.repository,
-            thread_id=thread_id,
-            node_name="intake_sanitizer",
-            tool_name="fetch_issue",
-            args={"owner": target.owner, "repo": target.repo, "issue_number": target.issue_number},
-            call=lambda: deps.github_client.fetch_issue(
-                target.owner,
-                target.repo,
-                target.issue_number,
+        if target.pr_number is not None:
+            issue, key_issue, dedup_issue, status_issue, retries_issue = await execute_idempotent_tool(
+                repository=deps.repository,
                 thread_id=thread_id,
-                on_retry_event=_on_timeout_retry,
-            ),
-        )
+                node_name="intake_sanitizer",
+                tool_name="fetch_pull_request",
+                args={"owner": target.owner, "repo": target.repo, "pr_number": target.pr_number},
+                call=lambda: deps.github_client.fetch_pull_request(
+                    target.owner,
+                    target.repo,
+                    target.pr_number,
+                    thread_id=thread_id,
+                    on_retry_event=_on_timeout_retry,
+                ),
+            )
+            issue_label = f"github_pr #{issue.get('number', target.pr_number)}"
+        else:
+            issue, key_issue, dedup_issue, status_issue, retries_issue = await execute_idempotent_tool(
+                repository=deps.repository,
+                thread_id=thread_id,
+                node_name="intake_sanitizer",
+                tool_name="fetch_issue",
+                args={"owner": target.owner, "repo": target.repo, "issue_number": target.issue_number},
+                call=lambda: deps.github_client.fetch_issue(
+                    target.owner,
+                    target.repo,
+                    target.issue_number,
+                    thread_id=thread_id,
+                    on_retry_event=_on_timeout_retry,
+                ),
+            )
+            issue_label = f"github_issue #{issue.get('number', 0)}"
         sp_issue = TraceSpan(
             span_id=_span_id(),
             node_name="intake_sanitizer",
-            label=f"github_issue #{issue.get('number', 0)}",
+            label=issue_label,
             category="tool",
             engine="github_api",
             status="completed",
@@ -215,8 +236,18 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
             dedup_status=dedup_issue,
             http_status=status_issue,
             retry_attempt=retries_issue,
-            input_payload={"owner": target.owner, "repo": target.repo, "issue_number": target.issue_number},
-            output_payload={"title": issue.get("title"), "state": issue.get("state"), "labels": issue.get("labels")},
+            input_payload={
+                "owner": target.owner,
+                "repo": target.repo,
+                "issue_number": target.issue_number,
+                "pr_number": target.pr_number,
+            },
+            output_payload={
+                "title": issue.get("title"),
+                "state": issue.get("state"),
+                "labels": issue.get("labels"),
+                "changed_files": issue.get("changed_files") or [],
+            },
         )
         spans.append(await deps.emit_span(thread_id, sp_issue))
 
@@ -337,6 +368,8 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
                 "owner": target.owner,
                 "repo": target.repo,
                 "issue_number": target.issue_number,
+                "pr_number": target.pr_number,
+                "pr_changed_files": issue.get("changed_files") or [],
                 "target_path": target.target_path,
                 "canonical_url": target.canonical_url,
             },
@@ -405,8 +438,15 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
         brief = IncidentBrief.model_validate(outcome.output)
         tree_set = set(state.get("repo_tree") or [])
         target_path = (state.get("parsed_target") or {}).get("target_path")
-        # Keep only files that actually exist in the repo tree.
+        # Keep only files that actually exist in the repo tree; prioritize PR changed files or blob target.
         valid_suspected = [p for p in brief.suspected_files if p in tree_set][:4]
+        pr_files = [
+            p for p in ((state.get("parsed_target") or {}).get("pr_changed_files") or []) if p in tree_set
+        ]
+        for pf in reversed(pr_files[:4]):
+            if pf not in valid_suspected:
+                valid_suspected.insert(0, pf)
+        valid_suspected = valid_suspected[:4]
         if target_path and target_path in tree_set and target_path not in valid_suspected:
             valid_suspected.insert(0, target_path)
             valid_suspected = valid_suspected[:4]
@@ -754,6 +794,19 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
         )
 
         patch = CandidatePatch.model_validate(outcome.output)
+        edit_errors: list[str] = []
+        if patch.edits:
+            built_diff, touched, build_errs = build_unified_diff_from_edits(
+                state.get("fetched_files") or {},
+                patch.edits,
+            )
+            if build_errs:
+                edit_errors = build_errs
+                patch = patch.model_copy(update={"unified_diff": ""})
+            else:
+                patch = patch.model_copy(
+                    update={"unified_diff": built_diff, "target_files": touched}
+                )
         patch_dump = patch.model_dump(mode="json")
 
         node_ms = max(1, _now_ms() - node_t0)
@@ -763,7 +816,7 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
             label=f"patch_gen (try {retry_count + 1})",
             category="llm",
             engine=outcome.model_used.split(":")[-1],
-            status="warning" if outcome.fallback_triggered else "completed",
+            status="warning" if (outcome.fallback_triggered or edit_errors) else "completed",
             start_offset_ms=_offset_ms(started_ms, node_t0),
             duration_ms=node_ms,
             tokens=outcome.total_tokens,
@@ -774,14 +827,20 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
                 "retry_count": retry_count,
                 "had_prev_errors": bool(state.get("last_verification_errors")),
                 "had_human_feedback": bool(state.get("human_feedback")),
+                "structured_edits": len(patch.edits),
             },
-            output_payload={"target_files": patch.target_files, "diff_chars": len(patch.unified_diff)},
+            output_payload={
+                "target_files": patch.target_files,
+                "diff_chars": len(patch.unified_diff),
+                "edit_errors": edit_errors[:5],
+            },
         )
         spans.append(await deps.emit_span(thread_id, sp_patch))
         await deps.emit(thread_id, "candidate_patch", patch_dump)
 
         return {
             "candidate_patch": patch_dump,
+            "last_verification_errors": edit_errors if edit_errors else (state.get("last_verification_errors") or []),
             "active_model": outcome.model_used,
             "fallback_active": outcome.fallback_triggered or bool(state.get("fallback_active")),
             "total_tokens": outcome.total_tokens,
@@ -796,11 +855,29 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
         t0 = _now_ms()
 
         patch = CandidatePatch.model_validate(state["candidate_patch"])
-        report = await verify_unified_diff_in_sandbox(
-            original_files=state.get("fetched_files") or {},
-            unified_diff=patch.unified_diff,
-            attempt=attempt,
+        prior_edit_errors = (
+            list(state.get("last_verification_errors") or [])
+            if not patch.unified_diff.strip() and patch.edits
+            else []
         )
+        if prior_edit_errors:
+            report = VerificationReport(
+                attempt=attempt,
+                passed=False,
+                ast_ok=False,
+                lint_ok=False,
+                secret_scan_ok=True,
+                diff_apply_ok=False,
+                errors=prior_edit_errors,
+                ruff_diagnostics=[],
+                stderr="\n".join(prior_edit_errors),
+            )
+        else:
+            report = await verify_unified_diff_in_sandbox(
+                original_files=state.get("fetched_files") or {},
+                unified_diff=patch.unified_diff,
+                attempt=attempt,
+            )
         rep_dump = report.model_dump(mode="json")
 
         sp = TraceSpan(

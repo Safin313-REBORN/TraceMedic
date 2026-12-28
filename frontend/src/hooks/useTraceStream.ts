@@ -378,6 +378,44 @@ export function useTraceStream(onRateLimitUpdate?: (rl: GitHubRateLimit) => void
     }
   }, [closeStream, snapshot.thread_id]);
 
+  const loadThread = useCallback(
+    async (threadId: string) => {
+      if (!threadId) return;
+      setError(null);
+      setIsSubmitting(true);
+      closeStream();
+      try {
+        const snap = await getRunSnapshot(threadId);
+        lastSeqRef.current = snap.last_seq;
+        setSnapshot(snap);
+        if (onRateLimitUpdate && snap.github_rate_limit.remaining !== null) {
+          onRateLimitUpdate(snap.github_rate_limit);
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set("thread", threadId);
+        window.history.replaceState({}, "", url.toString());
+        if (snap.error) {
+          setError(snap.error);
+        }
+        if (!TERMINAL_STATUSES.has(snap.status) && snap.status !== "idle") {
+          openStream(threadId, snap.last_seq);
+        } else {
+          setStreamState("idle");
+        }
+      } catch (err) {
+        const se = err as StructuredError;
+        setError({
+          status_code: se?.status_code || 404,
+          code: se?.code || "RUN_LOAD_FAILED",
+          message: se?.message || "Failed to load persisted run.",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [closeStream, onRateLimitUpdate, openStream]
+  );
+
   const dismissError = useCallback(() => setError(null), []);
 
   useEffect(() => closeStream, [closeStream]);
@@ -390,6 +428,7 @@ export function useTraceStream(onRateLimitUpdate?: (rl: GitHubRateLimit) => void
     startRun,
     resumeRun,
     cancelRun,
+    loadThread,
     dismissError,
   };
 }

@@ -11,11 +11,12 @@ from app.agents.llm_router import (
 from app.schemas import CandidatePatch, IncidentBrief, OsvAdvisory
 
 PATCH_SYSTEM_PROMPT = """You are TraceMedic's Patch Architect (Node 04).
-Generate a minimal, clean, syntactically valid unified diff targeting ONLY the real fetched repository files provided below.
+Propose a minimal, clean fix targeting ONLY the real fetched repository files provided below.
 
 Strict rules:
-- Output standard unified diff headers (`--- a/<path>` and `+++ b/<path>`) and accurate `@@ -start,count +start,count @@` hunk headers matching the exact 1-based line numbers shown.
-- Keep the diff minimal (prefer <= 40 changed lines unless unavoidable).
+- Prefer returning structured `edits`: each entry specifies `file_path` (exact fetched path), `original_snippet` (verbatim exact multi-line text copied from that file, without line numbers), and `replacement_snippet` (the corrected replacement text). The backend deterministically builds a git-apply-valid unified diff via difflib.
+- Never include line-number prefixes (like `  12 | `) inside snippets.
+- Keep changes minimal (prefer <= 40 changed lines unless unavoidable).
 - Never include secrets, API keys, tokens, or unrelated refactors.
 - If previous verification stderr or human feedback is provided, fix EVERY reported error directly.
 - Provide clear rollback_steps."""
@@ -43,7 +44,7 @@ async def run_patch_agent(
     inject_429: bool = False,
     chaos_tracker: Chaos429Tracker | None = None,
     tokens_used_so_far: int = 0,
-    max_run_tokens: int = 25000,
+    max_run_tokens: int = 60000,
     on_warning_event: Any = None,
     model_override: ModelOverrideFn | None = None,
 ) -> LLMCallOutcome:

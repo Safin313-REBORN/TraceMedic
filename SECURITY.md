@@ -13,7 +13,7 @@ TraceMedic is designed to safely process untrusted public GitHub issues, stack t
 | **3. Secret Redactor & Log Scrubbing Filter** | `backend/app/security/redactor.py` | Detects and masks `ghp_`, `github_pat_`, `AIza`, `sk-`, `AKIA`, JWTs, PEM private keys, and `postgres(ql)://` URIs across inputs, candidate diffs, postmortems, error events, and Python log records via `SecretRedactingLogFilter`. |
 | **4. Sandboxed Diff Path-Jail & Verifier** | `backend/app/tools/sandbox_verifier.py` | Pure-Python unified diff applier executing strictly inside an ephemeral `tempfile.TemporaryDirectory()`. Rejects null bytes, backslashes, absolute paths, `..`, cross-file renames, symlinks, files outside the fetched allowlist, and files over `100 KB`. Asserts `dest.resolve().is_relative_to(tmp_root.resolve())`. Runs `ast.parse()` and `ruff check` (`5s` timeout) — never `eval()`, `exec()`, or `shell=True`. |
 | **5. Deterministic Policy Gate & Durable HITL** | `backend/app/security/policy.py`, `backend/app/graph/nodes.py`, `backend/app/main.py` | Evaluates 4 non-LLM rules (`DIFF_LINE_LIMIT`, `PROTECTED_PATH_TOUCH`, `SECRET_LEAK_BLOCK`, `HIGH_SEVERITY_OR_INJECTION`). Escalations suspend on PostgreSQL `AsyncPostgresSaver` (`LANGGRAPH_STRICT_MSGPACK=true`) using 144-bit cryptographic `thread_id`s and atomic `interrupted -> resuming` claim transitions (`409 Conflict` on double-submit). |
-| **6. Least-Privilege, Read-Only & DoS Caps** | `backend/app/tools/mcp_server.py`, `backend/app/main.py`, `backend/app/config.py` | FastMCP (`/mcp`) exposes only 4 read-only tools reusing the exact SSRF and size-limit checks. Enforces `<= 32 KB` POST bodies (`413`), per-IP rate limiting on `/api/runs` and `/mcp` (`429`), global concurrency cap (`MAX_CONCURRENT_RUNS=4`), per-run wall-clock timeout (`MAX_RUN_SECONDS=120`), token cap (`MAX_RUN_TOKENS=25000`), and retry cap (`MAX_PATCH_RETRIES=3`). |
+| **6. Least-Privilege, Read-Only & DoS Caps** | `backend/app/tools/mcp_server.py`, `backend/app/main.py`, `backend/app/config.py` | FastMCP (`/mcp`) exposes only 4 read-only tools reusing the exact SSRF and size-limit checks. Enforces `<= 32 KB` POST bodies (`413`), per-IP rate limiting on `/api/runs` and `/mcp` (`429`), global concurrency cap (`MAX_CONCURRENT_RUNS=4`), per-run wall-clock timeout (`MAX_RUN_SECONDS=120`), token cap (`MAX_RUN_TOKENS=60000`), and retry cap (`MAX_PATCH_RETRIES=3`). |
 
 ---
 
@@ -28,7 +28,7 @@ TraceMedic is designed to safely process untrusted public GitHub issues, stack t
 | **LLM06** | Excessive Agency | Read-only GitHub posture (zero write/PR/shell tools in MCP or graph) + deterministic HITL policy gate for auth/CI/manifest paths. |
 | **LLM07** | System Prompt Leakage | Delimiter framing + `system_prompt_probe` pattern quarantine + untrusted data isolation. |
 | **LLM08** | Vector / State Poisoning | `LANGGRAPH_STRICT_MSGPACK=true`, JSON-safe `TypedDict` state, atomic `claim_resume_slot` against race conditions, `run_events` payload size bounding (`16 KB`). |
-| **LLM10** | Unbounded Consumption | `MAX_RUN_TOKENS=25000`, `MAX_PATCH_RETRIES=3`, `MAX_RUN_SECONDS=120`, `MAX_CONCURRENT_RUNS=4`, per-IP rate limits on `/api/runs` and `/mcp`, `MAX_REQUEST_BYTES=32768`. |
+| **LLM10** | Unbounded Consumption | `MAX_RUN_TOKENS=60000`, `MAX_PATCH_RETRIES=3`, `MAX_RUN_SECONDS=120`, `MAX_CONCURRENT_RUNS=4`, per-IP rate limits on `/api/runs` and `/mcp`, `MAX_REQUEST_BYTES=32768`. |
 
 ---
 

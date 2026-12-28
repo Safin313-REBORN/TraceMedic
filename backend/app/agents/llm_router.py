@@ -64,14 +64,27 @@ def extract_usage_tokens(result: Any) -> tuple[int, int, int]:
         return 0, 0, 0
     inp = int(getattr(usage, "input_tokens", None) or getattr(usage, "request_tokens", None) or 0)
     out = int(getattr(usage, "output_tokens", None) or getattr(usage, "response_tokens", None) or 0)
+    reasoning = int(getattr(usage, "output_reasoning_tokens", None) or 0)
     tot_attr = getattr(usage, "total_tokens", None)
     if callable(tot_attr):
         tot = int(tot_attr())
     elif isinstance(tot_attr, int):
         tot = tot_attr
     else:
-        tot = inp + out
-    return inp, out, max(tot, inp + out)
+        tot = inp + out + reasoning
+    return inp, out + reasoning, max(tot, inp + out + reasoning)
+
+
+def build_google_low_thinking_settings(model_name: str) -> Any:
+    """Return low-latency thinking config for Google Gemini 4 models when available."""
+    if not normalize_model_name(model_name).startswith("google:"):
+        return None
+    try:
+        from pydantic_ai.models.google import GoogleModelSettings
+
+        return GoogleModelSettings(google_thinking_config={"thinking_level": "low"})
+    except ImportError:
+        return None
 
 
 ModelOverrideFn = Callable[[str, str, str, type[BaseModel], int], Awaitable[tuple[Any, int, int]]]
@@ -89,7 +102,8 @@ async def run_agent_with_fallback[T: BaseModel](
     inject_429: bool = False,
     chaos_tracker: Chaos429Tracker | None = None,
     tokens_used_so_far: int = 0,
-    max_run_tokens: int = 25000,
+    max_run_tokens: int = 60000,
+    model_settings: Any = None,
     on_warning_event: Callable[[str, int | None, int, str], Awaitable[None]] | None = None,
     model_override: ModelOverrideFn | None = None,
 ) -> LLMCallOutcome:
@@ -138,7 +152,10 @@ async def run_agent_with_fallback[T: BaseModel](
                     system_prompt=system_prompt,
                     retries=2,
                 )
-                result = await agent.run(user_prompt)
+                result = await agent.run(
+                    user_prompt,
+                    model_settings=model_settings,
+                )
                 output = result.output
                 inp, out, tot = extract_usage_tokens(result)
 

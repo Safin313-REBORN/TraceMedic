@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     )
 
     max_patch_retries: int = 3
-    max_run_tokens: int = 25000
+    max_run_tokens: int = 60000
     max_diff_lines: int = 40
     http_timeout_seconds: float = 15.0
     run_rate_limit_max: int = 10

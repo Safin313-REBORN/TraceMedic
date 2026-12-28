@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import shutil
+import tempfile
+from pathlib import Path
+
 import pytest
 
-from app.tools.sandbox_verifier import verify_unified_diff_in_sandbox
+from app.schemas import FileEdit
+from app.tools.sandbox_verifier import build_unified_diff_from_edits, verify_unified_diff_in_sandbox
 
 
 @pytest.mark.asyncio
@@ -112,3 +118,62 @@ async def test_sandbox_rejects_oversized_file_over_100kb() -> None:
     assert report.passed is False
     assert report.diff_apply_ok is False
     assert "size limit" in report.stderr.lower()
+
+
+@pytest.mark.asyncio
+async def test_difflib_structured_edits_pass_sandbox_and_real_git_apply() -> None:
+    original = {
+        "src/header.py": (
+            "def parse_header(raw: str) -> str:\n"
+            '    return raw.split(":")[1]\n'
+        )
+    }
+    edits = [
+        FileEdit(
+            file_path="src/header.py",
+            original_snippet='    return raw.split(":")[1]',
+            replacement_snippet=(
+                '    parts = raw.split(":", 1)\n'
+                "    if len(parts) != 2:\n"
+                '        raise ValueError("Malformed header")\n'
+                "    return parts[1].strip()"
+            ),
+        )
+    ]
+    diff, touched, errs = build_unified_diff_from_edits(original, edits)
+    assert errs == []
+    assert touched == ["src/header.py"]
+    assert "--- a/src/header.py" in diff
+    assert "+++ b/src/header.py" in diff
+
+    report = await verify_unified_diff_in_sandbox(original_files=original, unified_diff=diff)
+    assert report.passed is True
+
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    with tempfile.TemporaryDirectory(prefix="tm_git_apply_") as d:
+        root = Path(d)
+        target = root / "src" / "header.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(original["src/header.py"], encoding="utf-8")
+        patch_file = root / "patch.diff"
+        patch_file.write_text(diff, encoding="utf-8")
+        proc = await asyncio.create_subprocess_exec(
+            git_bin,
+            "apply",
+            "--check",
+            str(patch_file),
+            cwd=root,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+        assert proc.returncode == 0, stderr.decode("utf-8", errors="replace")
+
+    # Reject snippet mismatch and unfetched allowlist paths
+    bad_diff, _, bad_errs = build_unified_diff_from_edits(
+        original,
+        [FileEdit(file_path="src/other.py", original_snippet="x", replacement_snippet="y")],
+    )
+    assert bad_diff == ""
+    assert bad_errs

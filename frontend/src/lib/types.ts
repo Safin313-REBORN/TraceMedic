@@ -214,6 +214,13 @@ export interface RunSnapshot {
   last_seq: number;
 }
 
+export interface RunSummaryItem {
+  thread_id: string;
+  repo_url: string;
+  status: RunStatus;
+  created_at: string | null;
+}
+
 export type StreamConnectionState = "idle" | "connected" | "reconnecting";
 
 export const EMPTY_DAG_NODES: Record<string, DagNodeState> = {

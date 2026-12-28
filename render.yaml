@@ -34,7 +34,7 @@ services:
       - key: MAX_PATCH_RETRIES
         value: "3"
       - key: MAX_RUN_TOKENS
-        value: "25000"
+        value: "60000"
       - key: MAX_DIFF_LINES
         value: "40"
       - key: HTTP_TIMEOUT_SECONDS

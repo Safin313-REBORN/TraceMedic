@@ -39,6 +39,7 @@ from app.schemas import (
     RunCreateRequest,
     RunCreateResponse,
     RunSnapshot,
+    RunSummaryItem,
     StructuredError,
 )
 from app.security.redactor import install_secret_redacting_log_filter, redact_secrets
@@ -504,6 +505,11 @@ def create_app(
     @app.get("/api/presets", response_model=list[PresetItem])
     async def get_presets() -> list[PresetItem]:
         return LIVE_PRESETS
+
+    @app.get("/api/runs", response_model=list[RunSummaryItem])
+    async def list_runs(limit: int = Query(default=10, ge=1, le=50)) -> list[RunSummaryItem]:
+        rows = await app.state.repository.list_recent_runs(limit=limit)
+        return [RunSummaryItem.model_validate(r) for r in rows]
 
     @app.post("/api/runs", response_model=RunCreateResponse, status_code=202)
     async def create_run(body: RunCreateRequest, request: Request) -> RunCreateResponse:

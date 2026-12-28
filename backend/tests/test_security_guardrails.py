@@ -80,6 +80,18 @@ def test_ssrf_guard_accepts_valid_github_issue_and_repo() -> None:
     assert repo.owner == "encode"
     assert repo.repo == "httpx"
     assert repo.issue_number is None
+    assert repo.pr_number is None
+
+    pr = validate_github_url("https://github.com/encode/httpx/pull/45")
+    assert pr.owner == "encode"
+    assert pr.repo == "httpx"
+    assert pr.pr_number == 45
+    assert pr.issue_number is None
+    assert pr.canonical_url == "https://github.com/encode/httpx/pull/45"
+
+    pr_files = validate_github_url("https://github.com/encode/httpx/pull/45/files")
+    assert pr_files.pr_number == 45
+    assert pr_files.canonical_url == "https://github.com/encode/httpx/pull/45"
 
 
 def test_sanitizer_quarantines_prompt_injection_and_preserves_stack_trace() -> None:

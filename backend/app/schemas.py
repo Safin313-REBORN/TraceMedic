@@ -111,11 +111,25 @@ class OsvAdvisory(BaseModel):
         return cleaned
 
 
+class FileEdit(BaseModel):
+    file_path: str = Field(..., min_length=1, max_length=300)
+    original_snippet: str = Field(..., min_length=1)
+    replacement_snippet: str
+
+
 class CandidatePatch(BaseModel):
     target_files: list[str] = Field(default_factory=list)
-    unified_diff: str
+    edits: list[FileEdit] = Field(default_factory=list)
+    unified_diff: str = ""
     rationale: str
     rollback_steps: list[str] = Field(default_factory=list)
+
+
+class RunSummaryItem(BaseModel):
+    thread_id: str
+    repo_url: str
+    status: RunStatus
+    created_at: str | None = None
 
 
 class VerificationReport(BaseModel):
