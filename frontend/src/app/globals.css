@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   LIGHT THEME — Precision Technical Paper (Default for Bright Environments)
+   ========================================================================== */
+:root,
+[data-theme="light"] {
+  /* Surfaces */
+  --bg-canvas:        #F8F9FB;
+  --bg-surface:       #FFFFFF;
+  --bg-subtle:        #F1F3F7;
+  --bg-elevated:      #FFFFFF;
+  --bg-code:          #F6F8FA;
+
+  /* Borders */
+  --border-subtle:    #E5E7EB;
+  --border-strong:    #CBD5E1;
+  --border-focus:     #2563EB;
+
+  /* Typography */
+  --text-primary:     #0F172A;
+  --text-secondary:   #475569;
+  --text-muted:       #64748B;
+  --text-inverse:     #FFFFFF;
+
+  /* Brand Accent (Single Disciplined Signal Blue) */
+  --accent-primary:        #2563EB;
+  --accent-primary-hover:  #1D4ED8;
+  --accent-primary-soft:   #EFF6FF;
+  --accent-primary-border: #BFDBFE;
+
+  /* Semantic Status Tokens */
+  --status-success-fg:     #047857;
+  --status-success-bg:     #ECFDF5;
+  --status-success-border: #A7F3D0;
+
+  --status-warning-fg:     #B45309;
+  --status-warning-bg:     #FFFBEB;
+  --status-warning-border: #FDE68A;
+
+  --status-danger-fg:      #B91C1C;
+  --status-danger-bg:      #FEF2F2;
+  --status-danger-border:  #FECACA;
+
+  --status-neutral-fg:     #475569;
+  --status-neutral-bg:     #F1F5F9;
+  --status-neutral-border: #CBD5E1;
+
+  /* Diff Viewer Tokens */
+  --diff-add-bg:      #E6FFEC;
+  --diff-add-gutter:  #CCFFD8;
+  --diff-add-text:    #116329;
+  --diff-del-bg:      #FFEBE9;
+  --diff-del-gutter:  #FFD7D5;
+  --diff-del-text:    #82071E;
+  --diff-hunk-bg:     #EFF6FF;
+  --diff-hunk-text:   #1E40AF;
+
+  /* Shadows (Minimal — Modals/Popovers Only) */
+  --shadow-popover:   0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+/* ==========================================================================
+   DARK THEME — True Engineering Obsidian (Zero Muddy Purple/Blue Cast)
+   ========================================================================== */
+[data-theme="dark"] {
+  /* Surfaces */
+  --bg-canvas:        #0A0C10;
+  --bg-surface:       #11141B;
+  --bg-subtle:        #161B24;
+  --bg-elevated:      #1A202C;
+  --bg-code:          #0D1017;
+
+  /* Borders */
+  --border-subtle:    #222733;
+  --border-strong:    #333B4D;
+  --border-focus:     #3B82F6;
+
+  /* Typography */
+  --text-primary:     #F1F5F9;
+  --text-secondary:   #94A3B8;
+  --text-muted:       #64748B;
+  --text-inverse:     #FFFFFF;
+
+  /* Brand Accent */
+  --accent-primary:        #3B82F6;
+  --accent-primary-hover:  #2563EB;
+  --accent-primary-soft:   rgba(59, 130, 246, 0.12);
+  --accent-primary-border: rgba(59, 130, 246, 0.35);
+
+  /* Semantic Status Tokens */
+  --status-success-fg:     #34D399;
+  --status-success-bg:     rgba(16, 185, 129, 0.12);
+  --status-success-border: rgba(16, 185, 129, 0.30);
+
+  --status-warning-fg:     #FBBF24;
+  --status-warning-bg:     rgba(245, 158, 11, 0.12);
+  --status-warning-border: rgba(245, 158, 11, 0.32);
+
+  --status-danger-fg:      #F87171;
+  --status-danger-bg:      rgba(239, 68, 68, 0.12);
+  --status-danger-border:  rgba(239, 68, 68, 0.32);
+
+  --status-neutral-fg:     #94A3B8;
+  --status-neutral-bg:     rgba(148, 163, 184, 0.10);
+  --status-neutral-border: #2D3546;
+
+  /* Diff Viewer Tokens */
+  --diff-add-bg:      rgba(46, 160, 67, 0.15);
+  --diff-add-gutter:  rgba(46, 160, 67, 0.25);
+  --diff-add-text:    #7EE787;
+  --diff-del-bg:      rgba(248, 81, 73, 0.15);
+  --diff-del-gutter:  rgba(248, 81, 73, 0.25);
+  --diff-del-text:    #FFA198;
+  --diff-hunk-bg:     rgba(56, 139, 253, 0.12);
+  --diff-hunk-text:   #79C0FF;
+
+  /* Shadows */
+  --shadow-popover:   0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (min-width: 1200px) {
+  body {
+    overflow: hidden;
+  }
+}
+
+.font-mono-tabular {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-transition {
+  transition-property: color, background-color, border-color, opacity, width;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* Restrained active node indicator dot pulse (only approved continuous motion) */
+@keyframes tm-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.32;
+  }
+}
+
+.tm-pulse-dot {
+  animation: tm-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-pulse-dot {
+    animation: none;
+  }
+  .tm-transition {
+    transition-duration: 0ms;
+  }
+}
+
+/* Minimal technical scrollbars */
+.tm-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.tm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tm-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+
+.tm-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}

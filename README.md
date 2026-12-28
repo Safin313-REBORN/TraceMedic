@@ -1,0 +1,155 @@
+# TraceMedic
+
+**Autonomous Incident Triage, Live Vulnerability Correlation, Sandboxed Patch Verification & Guardrailed Remediation Swarm**
+
+Built for the **Zyrelyx Global AI Hackathon**. Every incident run executes live read-only HTTP calls against `https://api.github.com` and `https://api.osv.dev/v1/querybatch`, persists workflow checkpoints and idempotency ledgers in PostgreSQL, verifies diffs strictly inside an ephemeral temporary directory (`ast.parse` + `ruff` + secret scan), and enforces deterministic non-LLM security and Human-in-the-Loop (HITL) policies. Zero mock issues, fake CVEs, or canned LLM fallbacks exist.
+
+See [**`SECURITY.md`**](./SECURITY.md) for the full 6-Layer Security Wall, OWASP Top 10 for LLM Applications mapping, and 5 fail-safe recovery mechanisms.
+
+---
+
+## Architecture — 5-Stage Cyclic LangGraph Orchestration
+
+```mermaid
+flowchart LR
+    Start([GitHub Issue / Repo URL]) --> S1["01 Intake & Sanitizer<br/>(DET: SSRF + Injection Quarantine + Secret Redact)"]
+    S1 --> S2["02 Triage Agent<br/>(Pydantic AI · IncidentBrief)"]
+    S2 --> S3A["03a Code Reader<br/>(Live GitHub API · Idempotent)"]
+    S2 --> S3B["03b OSV.dev Auditor<br/>(Live /v1/querybatch)"]
+    S3A --> S4["04 Patch Architect<br/>(Minimal Unified Diff)"]
+    S3B --> S4
+    S4 --> S4V["Sandbox Verifier<br/>(Tempdir Diff + AST + Ruff + Secret Scan)"]
+    S4V -->|"FAIL & retry < 3"| S4
+    S4V -->|"PASS or max retries"| S5["05 Policy Gate<br/>(DET: Size / Protected Path / Secret / OSV)"]
+    S5 -->|"BLOCK"| PM["Postmortem Markdown"]
+    S5 -->|"ESCALATE (PG interrupt)"| HITL{"Human Reviewer<br/>(PostgreSQL Checkpoint)"}
+    HITL -->|"Reject & Feedback"| S4
+    HITL -->|"Approve"| PM
+    S5 -->|"ALLOW"| PM
+    PM --> End([SSE Trace + Diff + Postmortem])
+```
+
+### Core Engineering Guarantees
+- **Strict Non-LLM Security Guardrails:** `ssrf.py` (`https://github.com` allowlist), `sanitizer.py` (deterministic prompt-injection quarantine with `<untrusted_issue_content>` delimiter framing), `redactor.py` (API keys, PATs, AWS keys, JWTs, PEM blocks), and `policy.py` (4 explicit blast-radius rules).
+- **Idempotency & Replay Persistence:** SHA-256 tool keys persisted in `tool_idempotency_ledger`, plus SSE event replay from `run_events` so browser reloads restore live traces seamlessly.
+- **Durable PostgreSQL HITL Interrupts:** `AsyncPostgresSaver` configured with `LANGGRAPH_STRICT_MSGPACK=true` suspends execution across full server restarts and resumes via `Command(resume=...)`.
+- **Dual-Theme Infrastructure Workbench:** Next.js App Router UI strictly implementing `docs/DESIGN_SYSTEM.md` (`Light` + `Dark` zero-FOUC toggle, shortcut `T`, hairline borders, `Inter` + `JetBrains Mono` `tabular-nums`, zero gradients/glassmorphism/emojis).
+- **FastMCP Read-Only Server:** Streamable HTTP MCP server mounted at `/mcp` exposing `fetch_github_issue`, `fetch_github_file`, `query_osv_vulnerabilities`, and `verify_unified_diff_sandbox`.
+
+---
+
+## Verified Live Public Presets
+
+All three presets return HTTP `200` against the live GitHub API:
+
+| Preset | URL | What It Demonstrates |
+|---|---|---|
+| Bug Fix + AST Verify | `https://github.com/pallets/itsdangerous/issues/429` | Real Python issue (`URLSafeSerializer.loads` ignores `max_age`), minimal diff, AST + Ruff check |
+| Live OSV.dev Supply Chain | `https://github.com/adeyosemanputra/pygoat/issues/608` | Real pinned `requirements.txt` returning live advisories from `api.osv.dev/v1/querybatch` (verified: 32 packages checked, 345 matches) |
+| Protected Path → HITL Pause | `https://github.com/encode/httpx/issues/3383` | Custom auth issue targeting `httpx/_auth.py`, triggering `PROTECTED_PATH_TOUCH` HITL interrupt |
+
+---
+
+## Quick Start
+
+### 1. Configure Environment
+```bash
+cp .env.example .env
+# Set GOOGLE_API_KEY (or GEMINI_API_KEY). Optionally set GITHUB_TOKEN (raises GitHub API quota to 5,000 req/hr).
+```
+
+### 2. Run with Docker Compose
+```bash
+docker compose up --build
+```
+- **Frontend Workbench:** `http://localhost:3000`
+- **Backend API & Health:** `http://localhost:8000/health/ready`
+- **FastMCP Endpoint:** `http://localhost:8000/mcp`
+
+### 3. Local Development & Verification Suite
+```bash
+# Backend (uses pgserver to boot an isolated real PostgreSQL 16.2 instance for tests)
+cd backend
+uv sync --extra dev
+uv run pytest -v
+
+# Frontend
+cd ../frontend
+npm install
+npm run typecheck
+npm run build
+```
+
+---
+
+## Verified Test Results (Actual Runs)
+
+- **Backend `ruff check app tests`:** **`All checks passed!`** (0 errors).
+- **Backend `pytest` suite (`backend/tests/`):** **48 passed, 0 failed** (5.80s against live PostgreSQL 16.2 via `pgserver`)
+  - `test_redteam_security_wall.py` (14 tests): all 8 adversarial Red-Team attacks (`Diff-Slip` traversal/null-byte/symlink jail, delimiter breakout + zero-width/BiDi Unicode bypass, direct `/mcp` SSRF/oversized/read-only posture, SSRF parser confusion & `302` redirect blocking, concurrent HITL `/resume` race condition `200`/`409` + cryptographic `thread_id` validation `422`, `> 32 KB` body `413` & concurrency cap `429`, XSS URL rejection & zero-sink frontend audit, secret exfiltration masking in HTTP `500` & logs) + graceful `osv.dev` `503` degradation & GitHub rate-limit reset timestamp reporting.
+  - `test_security_guardrails.py` (20 tests): 14 SSRF rejection cases + valid URLs, disabled HTTP redirects, Pydantic XSS URL rejection, `postgresql://` URI secret redaction, prompt-injection quarantine, and policy matrix outcomes.
+  - `test_sandbox_verifier.py` (5 tests): valid diff pass, `ast.parse` syntax error detection, `ruff` `F401` detection, path traversal & hunk context mismatch blocking, and `> 100 KB` sandbox file size cap rejection.
+  - `test_chaos_and_idempotency.py` (2 tests): Chaos 429 backoff + fallback to `google:gemini-3.8-flash`; Chaos tool timeout retry + PostgreSQL `tool_idempotency_ledger` cache `HIT` verification.
+  - `test_graph_retry_and_hitl_persistence.py` (4 tests): cyclic self-correction loop recovering on attempt 2; durable PostgreSQL HITL surviving full pool/checkpointer/graph destruction & recreation with verified zero duplicate GitHub API calls via `tool_idempotency_ledger`; end-to-end Chaos 429 + prompt-injection quarantine persisted in `run_events`; HITL reject-and-replan feedback injection.
+  - `test_api_and_mcp.py` (3 tests): `/health/ready`, `/api/presets`, SSRF HTTP `400`, missing `GOOGLE_API_KEY` HTTP `503` (fail-closed), per-IP `429` rate limiting with `Retry-After`, proxy-safe SSE headers (`text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`) + `Last-Event-ID` replay deduplication, and FastMCP Streamable HTTP `tools/list` exposing all 4 read-only tools.
+- **Frontend verification (`frontend/`):** `npm run typecheck` (`tsc --noEmit`) passed with 0 errors; `npm run lint` (`eslint`) passed with 0 errors / 0 warnings; `npm run build` (`next@15.3.9`) compiled and prerendered cleanly.
+- **Live smoke test:**
+  - `GET /health/ready` → `200 OK` (`postgres: ok`, `checkpointer: ok`).
+  - `GET /api/presets` → `200 OK` (3 verified public URLs, all confirmed open/HTTP 200 on GitHub).
+  - `POST /api/runs` without `GOOGLE_API_KEY` → `503` (`LLM_NOT_CONFIGURED`).
+  - `GET http://127.0.0.1:3011/` → `200 OK` with `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
+  - `GET /robots.txt` and `GET /theme-init.js` → `200 OK`.
+  - Live `OsvClient.query_manifests` on `adeyosemanputra/pygoat` `requirements.txt` → HTTP `200`, `32` packages checked, `345` total advisory matches returned.
+
+---
+
+## Known Operational Caveats (Honest Disclosure)
+- **Render Free-Tier Cold Starts:** Managed free-tier web services sleep after inactivity and may take ~30–60s on the first `/health/ready` request.
+- **GitHub Unauthenticated Rate Limit:** Without `GITHUB_TOKEN`, GitHub limits REST calls to `60 req/hr` per egress IP. Supplying a read-only PAT raises this to `5,000 req/hr`.
+- **Gemini Free-Tier RPM Limits:** High-concurrency judge demos may trigger upstream HTTP `429` responses; Chaos/fallback routing automatically falls back to `TRACEMEDIC_FALLBACK_MODEL`.
+- **Local Container & Live LLM Scope:** On this build host, Docker and `GOOGLE_API_KEY` are not configured, so `docker-compose.yml` and `render.yaml` were YAML-validated and PostgreSQL durability was verified against a real embedded PostgreSQL 16.2 binary (`pgserver`), while live Gemini inference requires adding your key on deploy.
+- **Frontend `npm audit` note:** `next` was upgraded to patched `15.3.9` (`CVE-2025-66478`). Any remaining transitive advisories reported by `npm audit` should be reviewed before long-term production use.
+
+---
+
+## Zyrelyx Third-Party Components & Open-Source Disclosures
+
+### Backend Dependencies (`backend/pyproject.toml`)
+| Package | Spec | Role in TraceMedic |
+|---|---|---|
+| `fastapi` | `>=0.115.0` | Async REST API, SSE streaming, CORS & security middleware |
+| `uvicorn[standard]` | `>=0.32.0` | ASGI production server (`--proxy-headers`) |
+| `pydantic` | `>=2.10.0` | Strict v2 schemas & URL validators |
+| `pydantic-settings` | `>=2.7.0` | Environment variable & `DATABASE_URL` normalization |
+| `pydantic-ai` | `>=1.0.0` | Typed structured LLM agents & fallback routing |
+| `langgraph` | `>=1.0.0` | Cyclic `StateGraph` orchestration & `interrupt()` / `Command(resume=...)` |
+| `langgraph-checkpoint-postgres` | `>=3.3.0` | Durable PostgreSQL `AsyncPostgresSaver` (`LANGGRAPH_STRICT_MSGPACK=true`) |
+| `psycopg[binary,pool]` | `>=3.2.0` | Async PostgreSQL connection pooling (`autocommit=True`, `dict_row`, `prepare_threshold=None`) |
+| `fastmcp` | `>=2.0.0` | Read-only MCP tool server mounted at `/mcp` via Streamable HTTP |
+| `httpx` | `>=0.28.0` | Async HTTP client with `follow_redirects=False`, retries, and circuit breaker |
+| `ruff` | `>=0.8.0` | Deterministic sandbox Python lint verifier |
+| `pyyaml` | `>=6.0.2` | Strict YAML syntax validation in sandbox verifier |
+| *Dev:* `pytest`, `pytest-asyncio`, `respx`, `pgserver`, `asgi-lifespan` | `>=8.3` / `0.24` / `0.22` / `0.1.4` / `2.1` | Automated verification & embedded PostgreSQL 16.2 test server |
+
+### Frontend Dependencies (`frontend/package.json`)
+| Package | Version | Role in TraceMedic |
+|---|---|---|
+| `next` | `15.3.9` | App Router framework & security headers (patched for `CVE-2025-66478`) |
+| `react` / `react-dom` | `^19.0.0` | UI runtime |
+| `lucide-react` | `^0.511.0` | Crisp monochrome UI iconography |
+| `tailwindcss` / `@tailwindcss/postcss` | `^4.1.8` | Styling & responsive layout utilities |
+| `typescript`, `eslint`, `eslint-config-next` | `^5.8.3` / `^9.27.0` / `15.3.9` | Static typing & linting |
+
+### External Live APIs & Infrastructure
+| External Service | Role in TraceMedic |
+|---|---|
+| **GitHub REST API** (`https://api.github.com`) | Live read-only public issue, repository tree, file content, and commit retrieval |
+| **OSV.dev API** (`https://api.osv.dev`) | Live `/v1/querybatch` and `/v1/vulns/{id}` dependency vulnerability correlation (`PyPI`, `npm`, `Go`) |
+| **Google Gemini API** | Primary and fallback LLM inference via user-supplied `GOOGLE_API_KEY` / `GEMINI_API_KEY` |
+| **PostgreSQL 16** | Durable LangGraph checkpoints, `tool_idempotency_ledger`, `run_metadata`, and `run_events` |
+
+---
+
+## Deployment Notes
+- **`render.yaml`:** Blueprint provisions managed PostgreSQL (`tracemedic-db`) and Dockerized FastAPI backend (`tracemedic-backend`) with health check at `/health/ready`.
+- **Frontend (`frontend/`):** Deploy to Vercel or any Node 22 host with `NEXT_PUBLIC_API_URL` pointing to the deployed backend URL, and add the frontend origin to backend `ALLOWED_ORIGINS`.

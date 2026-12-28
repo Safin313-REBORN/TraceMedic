@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tracemedic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tracemedic}
+      POSTGRES_DB: ${POSTGRES_DB:-tracemedic}
+    ports:
+      - "5432:5432"
+    volumes:
+      - tracemedic_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tracemedic} -d ${POSTGRES_DB:-tracemedic}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tracemedic}:${POSTGRES_PASSWORD:-tracemedic}@postgres:5432/${POSTGRES_DB:-tracemedic}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      TRACEMEDIC_FAST_MODEL: ${TRACEMEDIC_FAST_MODEL:-google:gemini-4-hydrogen}
+      TRACEMEDIC_REASONING_MODEL: ${TRACEMEDIC_REASONING_MODEL:-google:gemini-4-hydrogen}
+      TRACEMEDIC_FALLBACK_MODEL: ${TRACEMEDIC_FALLBACK_MODEL:-google:gemini-3.8-flash}
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      MAX_PATCH_RETRIES: ${MAX_PATCH_RETRIES:-3}
+      MAX_RUN_TOKENS: ${MAX_RUN_TOKENS:-25000}
+      MAX_DIFF_LINES: ${MAX_DIFF_LINES:-40}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-15}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+
+volumes:
+  tracemedic_pgdata:
