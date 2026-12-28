@@ -1,21 +1,16 @@
-databases:
-  - name: tracemedic-db
-    databaseName: tracemedic
-    user: tracemedic
-    plan: free
-
 services:
   - type: web
     name: tracemedic-backend
     runtime: docker
     plan: free
+    region: oregon
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /health/ready
     envVars:
       - key: DATABASE_URL
         fromDatabase:
-          name: tracemedic-db
+          name: sme-fraud-guard-db
           property: connectionString
       - key: GOOGLE_API_KEY
         sync: false
