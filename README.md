@@ -8,6 +8,29 @@ See [**`SECURITY.md`**](./SECURITY.md) for the full 6-Layer Security Wall, OWASP
 
 ---
 
+## How Judges Can Verify TraceMedic in 60 Seconds
+
+No account or login is required. Once the workbench is open:
+
+1. **Preset 1 — Real Bug Fix & Ephemeral Sandbox Diff:** Click **Bug Fix + AST Verify** (`https://github.com/pallets/itsdangerous/issues/429`) and run. TraceMedic fetches the live GitHub issue and source files, generates structured `FileEdit` replacements compiled via Python `difflib.unified_diff`, and verifies syntax (`ast.parse`), linting (`ruff`), secret safety, and `git apply --check` compatibility inside an isolated temp directory.
+2. **Preset 2 — Live OSV.dev Correlation + Chaos Mode:** Click **Live OSV.dev Supply Chain** (`https://github.com/adeyosemanputra/pygoat/issues/608`), toggle **429 Rate Limit** and **Untrusted Log Injection** switches (`CHAOS ARMED`), and run. Confirm in the live Trace Waterfall: (a) deterministic prompt-injection quarantine **before** LLM invocation, (b) HTTP `429` exponential backoff + automatic fallback model execution, and (c) live CVE/GHSA advisories returned from `https://api.osv.dev/v1/querybatch`.
+3. **Preset 3 — Durable PostgreSQL HITL Pause, Reload & Duplicate Guard:** Click **Protected Path → HITL Pause** (`https://github.com/encode/httpx/issues/3383`). When the policy gate pauses on `PROTECTED_PATH_TOUCH`, copy the shareable `?thread=<thread_id>` link (or refresh the browser) to prove the checkpoint survives reload in PostgreSQL, then **Approve & Resume** or **Reject & Replan**. Sending a second concurrent `/resume` request returns HTTP `409 Conflict`.
+4. **Live Infrastructure, MCP & SSRF One-Liners:**
+   ```bash
+   # Replace $BACKEND with your deployed Render URL or http://127.0.0.1:8000
+   curl -sS "$BACKEND/health/ready"
+   curl -i -sS -X POST "$BACKEND/mcp/" \
+     -H "Content-Type: application/json" \
+     -H "Accept: application/json, text/event-stream" \
+     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"judge","version":"1.0"}}}'
+   curl -i -sS -X POST "$BACKEND/api/runs" \
+     -H "Content-Type: application/json" \
+     -d '{"repo_url":"https://169.254.169.254/latest/meta-data/"}'
+   # Expect HTTP 400 (SSRF_BLOCKED)
+   ```
+
+---
+
 ## Architecture — 5-Stage Cyclic LangGraph Orchestration
 
 ```mermaid
@@ -137,11 +160,11 @@ npm run build
 ### Frontend Dependencies (`frontend/package.json`)
 | Package | Version | Role in TraceMedic |
 |---|---|---|
-| `next` | `15.3.9` | App Router framework & security headers (patched for `CVE-2025-66478`) |
+| `next` | `15.5.31` | App Router framework & security headers (upgraded to patched release) |
 | `react` / `react-dom` | `^19.0.0` | UI runtime |
 | `lucide-react` | `^0.511.0` | Crisp monochrome UI iconography |
 | `tailwindcss` / `@tailwindcss/postcss` | `^4.1.8` | Styling & responsive layout utilities |
-| `typescript`, `eslint`, `eslint-config-next` | `^5.8.3` / `^9.27.0` / `15.3.9` | Static typing & linting |
+| `typescript`, `eslint`, `eslint-config-next` | `^5.8.3` / `^9.27.0` / `15.5.31` | Static typing & linting |
 
 ### External Live APIs & Infrastructure
 | External Service | Role in TraceMedic |

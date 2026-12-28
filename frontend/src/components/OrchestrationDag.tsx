@@ -125,7 +125,7 @@ function NodeCard({
         borderColor: c.border,
         borderStyle: c.borderStyle,
         borderWidth: c.borderWidth,
-        minHeight: compact ? 52 : 60,
+        minHeight: compact ? 44 : 60,
       }}
     >
       <div className="flex items-center justify-between gap-1.5">
@@ -261,7 +261,7 @@ export function OrchestrationDag({ nodes, retryCount, maxRetries = 3 }: Orchestr
               MCP ×2
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-1">
             <NodeCard
               title="Code Reader"
               tag="GH"
@@ -293,29 +293,33 @@ export function OrchestrationDag({ nodes, retryCount, maxRetries = 3 }: Orchestr
         </svg>
       </div>
 
-      {/* Bottom row: 05 Policy Gate <- 04 Patch <-> Verifier */}
+      {/* Bottom row: 05 Policy Gate <- 04 Patch <-> Verifier (reads 04 -> 05 when stacked on mobile) */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_18px_1.25fr] sm:items-center">
-        <NodeCard
-          index="05"
-          title="Policy Gate"
-          tag={policyGate.status === "interrupted" ? "CHECKPOINT" : "HITL"}
-          state={policyGate}
-          icon={<Database size={11} strokeWidth={1.75} />}
-        />
+        <div className="order-2 sm:order-1">
+          <NodeCard
+            index="05"
+            title="Policy Gate"
+            tag={policyGate.status === "interrupted" ? "CHECKPOINT" : "HITL"}
+            state={policyGate}
+            icon={<Database size={11} strokeWidth={1.75} />}
+          />
+        </div>
 
-        <div className="hidden items-center justify-center sm:flex" aria-hidden="true">
+        <div className="hidden items-center justify-center sm:order-2 sm:flex" aria-hidden="true">
           <svg width="18" height="12" viewBox="0 0 18 12">
             <path d="M18 6H3M6.5 2.5L3 6L6.5 9.5" stroke="var(--border-strong)" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
 
-        <NodeCard
-          index="04"
-          title="Patch ⇄ Verifier"
-          tag="AST+RUFF"
-          state={patchVerifier}
-          icon={<RefreshCw size={11} strokeWidth={1.75} />}
-        />
+        <div className="order-1 sm:order-3">
+          <NodeCard
+            index="04"
+            title="Patch ⇄ Verifier"
+            tag="AST+RUFF"
+            state={patchVerifier}
+            icon={<RefreshCw size={11} strokeWidth={1.75} />}
+          />
+        </div>
       </div>
     </section>
   );

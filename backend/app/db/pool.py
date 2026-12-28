@@ -8,11 +8,17 @@ from psycopg_pool import AsyncConnectionPool
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
-def create_pool(database_url: str, min_size: int = 2, max_size: int = 10) -> AsyncConnectionPool:
+def create_pool(
+    database_url: str,
+    min_size: int = 1,
+    max_size: int = 5,
+    timeout: float = 15.0,
+) -> AsyncConnectionPool:
     return AsyncConnectionPool(
         conninfo=database_url,
         min_size=min_size,
         max_size=max_size,
+        timeout=timeout,
         open=False,
         kwargs={
             "autocommit": True,

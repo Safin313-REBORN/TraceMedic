@@ -78,7 +78,7 @@ export function DisclosuresModal({ open, onClose }: DisclosuresModalProps) {
         <div className="tm-scroll max-h-[70vh] space-y-4 overflow-y-auto p-4 text-[12px]">
           <p style={{ color: "var(--text-secondary)" }}>
             TraceMedic executes a 5-stage cyclic LangGraph workflow backed by PostgreSQL durable
-            checkpointing (`LANGGRAPH_STRICT_MSGPACK=true`), deterministic non-LLM security
+            checkpointing (<code className="font-mono-tabular">LANGGRAPH_STRICT_MSGPACK=true</code>), deterministic non-LLM security
             guardrails (SSRF allowlist, prompt-injection quarantine, secret regex redaction,
             blast-radius policy matrix), ephemeral tempdir AST/Ruff verification, and live read-only
             calls to GitHub and OSV.dev. Zero mock diffs or fabricated telemetry are shipped.
