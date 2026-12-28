@@ -2,7 +2,7 @@
 
 **Autonomous Incident Triage, Live Vulnerability Correlation, Sandboxed Patch Verification & Guardrailed Remediation Swarm**
 
-Built for the **Zyrelyx Global AI Hackathon**. Every incident run executes live read-only HTTP calls against `https://api.github.com` and `https://api.osv.dev/v1/querybatch`, persists workflow checkpoints and idempotency ledgers in PostgreSQL, verifies diffs strictly inside an ephemeral temporary directory (`ast.parse` + `ruff` + secret scan), and enforces deterministic non-LLM security and Human-in-the-Loop (HITL) policies. Zero mock issues, fake CVEs, or canned LLM fallbacks exist.
+Built for the **Zyrelyx Global AI Hackathon**. Public repository: [`https://github.com/Safin313-REBORN/TraceMedic`](https://github.com/Safin313-REBORN/TraceMedic). Every incident run executes live read-only HTTP calls against `https://api.github.com` and `https://api.osv.dev/v1/querybatch`, persists workflow checkpoints and idempotency ledgers in PostgreSQL, verifies diffs deterministically via `difflib` + `git apply`-compatible headers inside an ephemeral temporary directory (`ast.parse` + `ruff` + secret scan), and enforces deterministic non-LLM security and Human-in-the-Loop (HITL) policies. Zero mock issues, fake CVEs, or canned LLM fallbacks exist.
 
 See [**`SECURITY.md`**](./SECURITY.md) for the full 6-Layer Security Wall, OWASP Top 10 for LLM Applications mapping, and 5 fail-safe recovery mechanisms.
 
@@ -85,21 +85,24 @@ npm run build
 ## Verified Test Results (Actual Runs)
 
 - **Backend `ruff check app tests`:** **`All checks passed!`** (0 errors).
-- **Backend `pytest` suite (`backend/tests/`):** **48 passed, 0 failed** (5.80s against live PostgreSQL 16.2 via `pgserver`)
+- **Backend `pytest` suite (`backend/tests/`):** **50 passed, 0 failed** (8.74s against live PostgreSQL 16.2 via `pgserver`)
   - `test_redteam_security_wall.py` (14 tests): all 8 adversarial Red-Team attacks (`Diff-Slip` traversal/null-byte/symlink jail, delimiter breakout + zero-width/BiDi Unicode bypass, direct `/mcp` SSRF/oversized/read-only posture, SSRF parser confusion & `302` redirect blocking, concurrent HITL `/resume` race condition `200`/`409` + cryptographic `thread_id` validation `422`, `> 32 KB` body `413` & concurrency cap `429`, XSS URL rejection & zero-sink frontend audit, secret exfiltration masking in HTTP `500` & logs) + graceful `osv.dev` `503` degradation & GitHub rate-limit reset timestamp reporting.
-  - `test_security_guardrails.py` (20 tests): 14 SSRF rejection cases + valid URLs, disabled HTTP redirects, Pydantic XSS URL rejection, `postgresql://` URI secret redaction, prompt-injection quarantine, and policy matrix outcomes.
-  - `test_sandbox_verifier.py` (5 tests): valid diff pass, `ast.parse` syntax error detection, `ruff` `F401` detection, path traversal & hunk context mismatch blocking, and `> 100 KB` sandbox file size cap rejection.
+  - `test_security_guardrails.py` (20 tests): 14 SSRF rejection cases + valid issue, PR (`/pull/{n}` and `/pull/{n}/files`), and plain repo URLs, disabled HTTP redirects, Pydantic XSS URL rejection, `postgresql://` URI secret redaction, prompt-injection quarantine, and policy matrix outcomes.
+  - `test_sandbox_verifier.py` (6 tests): valid diff pass, `ast.parse` syntax error detection, `ruff` `F401` detection, path traversal & hunk context mismatch blocking, `> 100 KB` sandbox file size cap rejection, and structured `FileEdit` → `difflib` patch passing real `git apply --check`.
   - `test_chaos_and_idempotency.py` (2 tests): Chaos 429 backoff + fallback to `google:gemini-3.8-flash`; Chaos tool timeout retry + PostgreSQL `tool_idempotency_ledger` cache `HIT` verification.
   - `test_graph_retry_and_hitl_persistence.py` (4 tests): cyclic self-correction loop recovering on attempt 2; durable PostgreSQL HITL surviving full pool/checkpointer/graph destruction & recreation with verified zero duplicate GitHub API calls via `tool_idempotency_ledger`; end-to-end Chaos 429 + prompt-injection quarantine persisted in `run_events`; HITL reject-and-replan feedback injection.
-  - `test_api_and_mcp.py` (3 tests): `/health/ready`, `/api/presets`, SSRF HTTP `400`, missing `GOOGLE_API_KEY` HTTP `503` (fail-closed), per-IP `429` rate limiting with `Retry-After`, proxy-safe SSE headers (`text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`) + `Last-Event-ID` replay deduplication, and FastMCP Streamable HTTP `tools/list` exposing all 4 read-only tools.
-- **Frontend verification (`frontend/`):** `npm run typecheck` (`tsc --noEmit`) passed with 0 errors; `npm run lint` (`eslint`) passed with 0 errors / 0 warnings; `npm run build` (`next@15.3.9`) compiled and prerendered cleanly.
+  - `test_api_and_mcp.py` (4 tests): `/health/ready`, `/api/presets`, `GET /api/runs?limit=10` PostgreSQL run history, SSRF HTTP `400`, missing `GOOGLE_API_KEY` HTTP `503` (fail-closed), per-IP `429` rate limiting with `Retry-After`, proxy-safe SSE headers + `Last-Event-ID` replay deduplication, and FastMCP Streamable HTTP `tools/list` exposing all 4 read-only tools.
+- **Frontend verification (`frontend/`):** `npm run typecheck` (`tsc --noEmit`) passed with 0 errors; `npm run lint` (`eslint`) passed with 0 errors / 0 warnings; `npm run build` (`next@15.3.9`) compiled and prerendered cleanly (`/` `20.8 kB`, `/icon.svg`, First Load JS `122 kB`).
+- **Whole-Web Headless Chrome QA:** **0 console errors**, **0 page errors**, **0 unexpected 4xx/5xx responses**, Light contrast **`16.95:1`**, Dark contrast **`17.87:1`**, `0px` horizontal overflow on Desktop (`1440×900`) and Mobile (`390×844`), `0` gradients, `0` emojis, `tabular-nums` verified, Theme toggle + `T` shortcut + reload persistence verified, all 3 presets / stack trace / 3 Chaos switches / 3 tabs / `Recent Runs` empty state / `DisclosuresModal` / mobile switcher verified.
 - **Live smoke test:**
-  - `GET /health/ready` → `200 OK` (`postgres: ok`, `checkpointer: ok`).
+  - `GET /health/ready` → `200 OK` (`postgres: ok`, `checkpointer: ok`, `MAX_RUN_TOKENS=60000`).
   - `GET /api/presets` → `200 OK` (3 verified public URLs, all confirmed open/HTTP 200 on GitHub).
   - `POST /api/runs` without `GOOGLE_API_KEY` → `503` (`LLM_NOT_CONFIGURED`).
-  - `GET http://127.0.0.1:3011/` → `200 OK` with `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-  - `GET /robots.txt` and `GET /theme-init.js` → `200 OK`.
-  - Live `OsvClient.query_manifests` on `adeyosemanputra/pygoat` `requirements.txt` → HTTP `200`, `32` packages checked, `345` total advisory matches returned.
+  - `POST /mcp/` initialize → `200 OK` with `mcp-session-id`.
+  - `OPTIONS /api/runs` CORS preflight → exact origin echo (never `*`).
+  - `GET /` → `200 OK` with `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
+  - `GET /robots.txt` → `200 OK`.
+  - Live `OsvClient.query_manifests` on `adeyosemanputra/pygoat` `requirements.txt` → HTTP `200`, `2515 ms`, `32` packages checked, `345` total advisory matches returned.
 
 ---
 
