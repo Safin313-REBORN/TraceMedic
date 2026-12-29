@@ -23,8 +23,8 @@ LIVE_PRESETS: list[PresetItem] = [
         id="hitl-protected-path",
         label="Protected Path → HITL Pause",
         scenario="High-Risk HITL Policy Trigger",
-        repo_url="https://github.com/encode/httpx/issues/3383",
-        description="Custom authentication issue targeting httpx/_auth.py to trigger deterministic PostgreSQL HITL pause.",
+        repo_url="https://github.com/psf/requests/issues/7661",
+        description="HTTPDigestAuth.handle_401 KeyError targeting src/requests/auth.py to trigger deterministic PostgreSQL HITL pause.",
         highlights=["PROTECTED_PATH_TOUCH rule", "Durable PG checkpoint", "Approve / Reject & Re-plan"],
     ),
 ]

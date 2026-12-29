@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -10,6 +11,10 @@ from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError
 
+from app.security.redactor import redact_secrets
+
+logger = logging.getLogger(__name__)
+PER_CALL_TIMEOUT_SECONDS = 45.0
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -75,9 +80,27 @@ def extract_usage_tokens(result: Any) -> tuple[int, int, int]:
     return inp, out + reasoning, max(tot, inp + out + reasoning)
 
 
+def _build_model_instance(model_name: str) -> Any:
+    """Disable google-genai hidden multi-minute retries so our router controls fallback."""
+    normalized = normalize_model_name(model_name)
+    if not normalized.startswith("google:"):
+        return normalized
+    raw_name = normalized.split(":", 1)[1]
+    try:
+        from google.genai.types import HttpRetryOptions
+        from pydantic_ai.models.google import GoogleModel
+        from pydantic_ai.providers.google import GoogleProvider
+
+        provider = GoogleProvider(retry_options=HttpRetryOptions(attempts=1))
+        return GoogleModel(raw_name, provider=provider)
+    except (ImportError, TypeError, ValueError):
+        return normalized
+
+
 def build_google_low_thinking_settings(model_name: str) -> Any:
-    """Return low-latency thinking config for Google Gemini 4 models when available."""
-    if not normalize_model_name(model_name).startswith("google:"):
+    """Return low-latency thinking config for Google Gemini 4 models only."""
+    normalized = normalize_model_name(model_name).lower()
+    if not normalized.startswith("google:") or "gemini-4" not in normalized:
         return None
     try:
         from pydantic_ai.models.google import GoogleModelSettings
@@ -104,6 +127,7 @@ async def run_agent_with_fallback[T: BaseModel](
     tokens_used_so_far: int = 0,
     max_run_tokens: int = 60000,
     model_settings: Any = None,
+    low_thinking: bool = False,
     on_warning_event: Callable[[str, int | None, int, str], Awaitable[None]] | None = None,
     model_override: ModelOverrideFn | None = None,
 ) -> LLMCallOutcome:
@@ -146,15 +170,23 @@ async def run_agent_with_fallback[T: BaseModel](
                 )
                 tot = inp + out
             else:
+                effective_settings = (
+                    build_google_low_thinking_settings(model_name)
+                    if low_thinking
+                    else model_settings
+                )
                 agent = Agent(
-                    model_name,
+                    _build_model_instance(model_name),
                     output_type=output_type,
                     system_prompt=system_prompt,
-                    retries=2,
+                    retries=1,
                 )
-                result = await agent.run(
-                    user_prompt,
-                    model_settings=model_settings,
+                result = await asyncio.wait_for(
+                    agent.run(
+                        user_prompt,
+                        model_settings=effective_settings,
+                    ),
+                    timeout=PER_CALL_TIMEOUT_SECONDS,
                 )
                 output = result.output
                 inp, out, tot = extract_usage_tokens(result)
@@ -176,22 +208,47 @@ async def run_agent_with_fallback[T: BaseModel](
                 http_status=200,
             )
 
-        except ModelHTTPError as exc:
+        except (ModelHTTPError, TimeoutError) as exc:
             last_error = exc
-            if exc.status_code in {429, 500, 502, 503, 504} and idx < len(attempt_models) - 1:
+            is_timeout = isinstance(exc, TimeoutError)
+            status_code = 504 if is_timeout else exc.status_code
+            safe_detail, _ = redact_secrets(
+                f"timed out after {PER_CALL_TIMEOUT_SECONDS}s"
+                if is_timeout
+                else str(getattr(exc, "body", "") or exc)[:240]
+            )
+            if (is_timeout or status_code in {404, 429, 500, 502, 503, 504}) and idx < len(
+                attempt_models
+            ) - 1:
                 retry_attempts += 1
                 fallback_triggered = True
                 delay = 0.25 * (2**idx) + random.uniform(0.03, 0.1)
+                logger.warning(
+                    "LLM %s on %s (node=%s, status=%s): %s — falling back to %s",
+                    "timeout" if is_timeout else "HTTP error",
+                    model_name,
+                    node_name,
+                    status_code,
+                    safe_detail,
+                    attempt_models[idx + 1],
+                )
                 if on_warning_event:
                     await on_warning_event(
-                        f"HTTP {exc.status_code} on {model_name}; backing off {int(delay * 1000)}ms "
+                        f"HTTP {status_code} on {model_name}; backing off {int(delay * 1000)}ms "
                         f"and falling back to {attempt_models[idx + 1]}",
-                        exc.status_code,
+                        status_code,
                         retry_attempts,
                         model_name,
                     )
                 await asyncio.sleep(delay)
                 continue
+            logger.warning(
+                "LLM final failure on %s (node=%s, status=%s): %s",
+                model_name,
+                node_name,
+                status_code,
+                safe_detail,
+            )
             raise
 
     if last_error is not None:

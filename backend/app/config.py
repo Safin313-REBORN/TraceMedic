@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     run_rate_limit_max: int = 10
     run_rate_limit_window_seconds: int = 300
     max_concurrent_runs: int = 4
-    max_run_seconds: int = 120
+    max_run_seconds: int = 180
     max_request_bytes: int = 32768
     mcp_rate_limit_max: int = 30
 

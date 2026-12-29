@@ -27,7 +27,7 @@ No account or login is required. Once the workbench is open:
 
 1. **Preset 1 — Real Bug Fix & Ephemeral Sandbox Diff:** Click **Bug Fix + AST Verify** (`https://github.com/pallets/itsdangerous/issues/429`) and run. TraceMedic fetches the live GitHub issue and source files, generates structured `FileEdit` replacements compiled via Python `difflib.unified_diff`, and verifies syntax (`ast.parse`), linting (`ruff`), secret safety, and `git apply --check` compatibility inside an isolated temp directory.
 2. **Preset 2 — Live OSV.dev Correlation + Chaos Mode:** Click **Live OSV.dev Supply Chain** (`https://github.com/adeyosemanputra/pygoat/issues/608`), toggle **429 Rate Limit** and **Untrusted Log Injection** switches (`CHAOS ARMED`), and run. Confirm in the live Trace Waterfall: (a) deterministic prompt-injection quarantine **before** LLM invocation, (b) HTTP `429` exponential backoff + automatic fallback model execution, and (c) live CVE/GHSA advisories returned from `https://api.osv.dev/v1/querybatch`.
-3. **Preset 3 — Durable PostgreSQL HITL Pause, Reload & Duplicate Guard:** Click **Protected Path → HITL Pause** (`https://github.com/encode/httpx/issues/3383`). When the policy gate pauses on `PROTECTED_PATH_TOUCH`, copy the shareable `?thread=<thread_id>` link (or refresh the browser) to prove the checkpoint survives reload in PostgreSQL, then **Approve & Resume** or **Reject & Replan**. Sending a second concurrent `/resume` request returns HTTP `409 Conflict`.
+3. **Preset 3 — Durable PostgreSQL HITL Pause, Reload & Duplicate Guard:** Click **Protected Path → HITL Pause** (`https://github.com/psf/requests/issues/7661`). When the policy gate pauses on `PROTECTED_PATH_TOUCH`, copy the shareable `?thread=<thread_id>` link (or refresh the browser) to prove the checkpoint survives reload in PostgreSQL, then **Approve & Resume** or **Reject & Replan**. Sending a second concurrent `/resume` request returns HTTP `409 Conflict`.
 4. **Live Infrastructure, MCP & SSRF One-Liners:**
    ```bash
    # Replace $BACKEND with your deployed Render URL or http://127.0.0.1:8000
@@ -82,7 +82,7 @@ All three presets return HTTP `200` against the live GitHub API:
 |---|---|---|
 | Bug Fix + AST Verify | `https://github.com/pallets/itsdangerous/issues/429` | Real Python issue (`URLSafeSerializer.loads` ignores `max_age`), minimal diff, AST + Ruff check |
 | Live OSV.dev Supply Chain | `https://github.com/adeyosemanputra/pygoat/issues/608` | Real pinned `requirements.txt` returning live advisories from `api.osv.dev/v1/querybatch` (verified: 32 packages checked, 345 matches) |
-| Protected Path → HITL Pause | `https://github.com/encode/httpx/issues/3383` | Custom auth issue targeting `httpx/_auth.py`, triggering `PROTECTED_PATH_TOUCH` HITL interrupt |
+| Protected Path → HITL Pause | `https://github.com/psf/requests/issues/7661` | `HTTPDigestAuth.handle_401` KeyError targeting `src/requests/auth.py`, triggering `PROTECTED_PATH_TOUCH` HITL interrupt |
 
 ---
 

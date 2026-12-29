@@ -419,6 +419,11 @@ def create_app(
                 payload={"thread_id": thread_id, "status": final_status},
             )
         except TimeoutError:
+            logger.warning(
+                "Run %s failed (RUN_TIMEOUT): exceeded %ss wall-clock limit",
+                thread_id,
+                cfg.max_run_seconds,
+            )
             await repo.update_run_status(thread_id, "failed")
             await repo.append_run_event(
                 thread_id=thread_id,
@@ -447,6 +452,7 @@ def create_app(
             )
         except GitHubApiError as exc:
             safe_msg, _ = redact_secrets(exc.message)
+            logger.warning("Run %s failed (GITHUB_API_ERROR %s): %s", thread_id, exc.status_code, safe_msg[:300])
             await repo.update_run_status(thread_id, "failed")
             await repo.append_run_event(
                 thread_id=thread_id,
@@ -463,6 +469,7 @@ def create_app(
             )
         except Exception as exc:  # noqa: BLE001 - task fault isolation boundary
             safe_msg, _ = redact_secrets(str(exc))
+            logger.warning("Run %s failed (%s): %s", thread_id, type(exc).__name__, safe_msg[:300])
             await repo.update_run_status(thread_id, "failed")
             await repo.append_run_event(
                 thread_id=thread_id,
