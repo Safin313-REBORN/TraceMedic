@@ -13,11 +13,11 @@ See [**`SECURITY.md`**](./SECURITY.md) for the full 6-Layer Security Wall, OWASP
 | Service | Live URL | Verified Status |
 |---|---|---|
 | **Frontend Console (Vercel)** | [`https://tracemedic.vercel.app`](https://tracemedic.vercel.app) | HTTP/2 `200` · CSP/HSTS/XFO/XCTO/RP active · `0` console/page/network errors |
-| **Backend Readiness (Render)** | [`https://tracemedic-backend.onrender.com/health/ready`](https://tracemedic-backend.onrender.com/health/ready) | HTTP `200` · `postgres: "ok"` · `checkpointer: "ok"` · `ALLOWED_ORIGINS` locked to Vercel |
+| **Backend Readiness (Render)** | [`https://tracemedic-backend.onrender.com/health/ready`](https://tracemedic-backend.onrender.com/health/ready) | HTTP `200` · `postgres: "ok"` · `checkpointer: "ok"` · `llm_configured: true` · GitHub `5,000/hr` |
 | **FastMCP Server (Streamable HTTP)** | `https://tracemedic-backend.onrender.com/mcp/` | HTTP `200` · `mcp-session-id` · 4 read-only tools exposed |
 | **Public Repository** | [`https://github.com/Safin313-REBORN/TraceMedic`](https://github.com/Safin313-REBORN/TraceMedic) | `PUBLIC` · branch `main` |
 
-> **Note on Live LLM Inference:** Add `GOOGLE_API_KEY` (and optional read-only `GITHUB_TOKEN`) in the Render service Environment tab to enable live Gemini triage runs. Until configured, `POST /api/runs` cleanly fails closed with HTTP `503` (`LLM_NOT_CONFIGURED`).
+> **Live Multi-Tier Failover:** Primary `google:gemini-4-hydrogen` with automatic per-thread sticky fallback (`google:gemini-3.8-flash` → `google:gemini-3.5-flash-lite` → `google:gemini-3.1-flash-lite` → …) and a read-only public-repositories GitHub PAT (`5,000 req/hr`). Without a configured API key, `POST /api/runs` fails closed with HTTP `503` (`LLM_NOT_CONFIGURED`).
 
 ---
 
@@ -131,17 +131,22 @@ npm run build
 - **Frontend verification (`frontend/`):** `npm run typecheck` (`tsc --noEmit`) passed with 0 errors; `npm run lint` (`eslint`) passed with 0 errors / 0 warnings; `npm run build` (`next@15.5.31`) compiled and prerendered cleanly (`/` `20.8 kB`, `/icon.svg`, First Load JS `124 kB`).
 - **Whole-Web Headless Chrome QA (Live Vercel `https://tracemedic.vercel.app` & Local Production):** **0 console errors**, **0 page errors**, **0 unexpected 4xx/5xx responses**, live cross-origin header badge (`API + Postgres`, `GitHub: 55/60`, `gemini-4-hydrogen`), Light contrast **`16.95:1`**, Dark contrast **`17.87:1`**, `0px` horizontal overflow on Desktop (`1440×900`) and Mobile (`390×844`), `0` gradients, `0` emojis, `tabular-nums` verified, Theme toggle + `T` shortcut + reload persistence verified, all 3 presets / stack trace / 3 Chaos switches / 3 tabs / `Recent Runs` empty state / `DisclosuresModal` / mobile switcher verified.
 - **Live Cloud Verification (`https://tracemedic-backend.onrender.com` + `https://tracemedic.vercel.app`):**
-  - `GET /health/ready` → `200 OK` (`postgres: "ok"`, `checkpointer: "ok"`, `llm_configured: false`, `github_rate_limit: 55/60`).
+  - `GET /health/ready` → `200 OK` (`postgres: "ok"`, `checkpointer: "ok"`, `llm_configured: true`, `github_rate_limit: 4964/5000`).
   - `OPTIONS /api/runs` (`Origin: https://tracemedic.vercel.app`) → `200 OK` with exact `Access-Control-Allow-Origin: https://tracemedic.vercel.app`.
   - `OPTIONS /api/runs` (`Origin: https://evil.example`) → `400` with no `Access-Control-Allow-Origin` echoed.
   - `POST /api/runs` SSRF probe (`169.254.169.254`) → `400` (`SSRF_BLOCKED`).
-  - `POST /api/runs` without `GOOGLE_API_KEY` → `503` (`LLM_NOT_CONFIGURED`).
+  - `POST /api/runs` without `GOOGLE_API_KEY` (pre-key check) → `503` (`LLM_NOT_CONFIGURED`).
   - `GET /api/presets` → `200 OK` (3 verified public URLs, all confirmed HTTP `200` on GitHub).
-  - `GET /api/runs?limit=10` → `200 OK` (`[]` real PostgreSQL empty state).
   - `POST /mcp/` `initialize` + `tools/list` → `200 OK` with `mcp-session-id` exposing `fetch_github_issue`, `fetch_github_file`, `query_osv_vulnerabilities`, and `verify_unified_diff_sandbox`.
   - `HEAD https://tracemedic.vercel.app/` → `200 OK` with `Content-Security-Policy` (`connect-src 'self' https://tracemedic-backend.onrender.com`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
   - `GET https://tracemedic.vercel.app/robots.txt` → `200 OK` (`User-agent: *\nAllow: /`).
-  - Live `OsvClient.query_manifests` on `adeyosemanputra/pygoat` `requirements.txt` → HTTP `200`, `3936 ms`, `32` packages checked, `345` total advisory matches returned (`GHSA-6q48-6c7w-9gw2` CRITICAL).
+- **Live End-to-End Gemini Runs (Zero Mocks, `Render Managed PostgreSQL 16`):**
+  - **Run A (`pallets/itsdangerous#429`, `thd_Q1Ezh2YEKLWdK-8mhEzWXfYv`):** `completed` in **`53,484 ms`**, **`11,561` tokens**, `retry_count: 0`, live failover `gemini-4-hydrogen (503) → gemini-3.8-flash (504) → gemini-3.5-flash-lite (200)`, 20-line diff in `src/itsdangerous/url_safe.py`, **4/4 verifier PASS** (`ast_ok`, `lint_ok`, `secret_scan_ok`, `diff_apply_ok`) in `10 ms`, policy `ALLOW`.
+  - **Run B (`adeyosemanputra/pygoat#608` + Chaos `429` + Log Injection, `thd_fR2jdl2gnpnVHznVbUmrOLjA`):** **`26,881 ms`**, **`9,512` tokens**, `retry_count: 0`, deterministic quarantine of **5** prompt-injection patterns before LLM call, Chaos `429` backoff + live failover to `gemini-3.5-flash-lite (200)`, **10 real OSV.dev advisories** (`GHSA-2g68-c3qc-8985`, `GHSA-29vq-49wr-vm6x`, ...), 49-line diff in `dockerized_labs/dependency_attack_lab/app.py` **4/4 verifier PASS** (`227 ms`), policy `ESCALATE` (`HIGH_SEVERITY_OR_INJECTION`).
+  - **Run C (`psf/requests#7661`, `thd_M_eN0YwkDotAaUy8_CrPOHtm`):** **`68,871 ms`**, **`41,527` tokens**, `retry_count: 3`, **10 real OSV.dev advisories** (`GHSA-2xpw-w6gg-jr37`, `GHSA-38jv-5279-wg99`, ...), paused at durable PostgreSQL HITL checkpoint `1f20325c-4ebe-62a4-800b-06ad243cd0d1` (`ESCALATE`: `HIGH_SEVERITY_OR_INJECTION`), hydrated cleanly in browser, resumed via `POST /resume` (`200` → **`completed`**, total `121,749 ms`), and immediate duplicate `/resume` rejected with **`409 Conflict` (`RESUME_CONFLICT`)**.
+- **Live Screenshots (`docs/screenshots/`):**
+  - [`05-live-diff-and-waterfall.png`](./docs/screenshots/05-live-diff-and-waterfall.png) — Completed Run A (`thd_Q1Ezh2YEKLWdK-8mhEzWXfYv`) with 4/4 verifier PASS, dual-gutter diff & real waterfall.
+  - [`06-hitl-pause-banner.png`](./docs/screenshots/06-hitl-pause-banner.png) — Live paused Run C (`thd_M_eN0YwkDotAaUy8_CrPOHtm`) showing the PostgreSQL checkpoint banner & Approve/Reject controls.
 
 ---
 
@@ -149,7 +154,7 @@ npm run build
 - **Render Free-Tier Cold Starts:** Managed free-tier web services sleep after inactivity and may take ~30–60s on the first `/health/ready` request.
 - **GitHub Unauthenticated Rate Limit:** Without `GITHUB_TOKEN`, GitHub limits REST calls to `60 req/hr` per egress IP. Supplying a read-only PAT raises this to `5,000 req/hr`.
 - **Gemini Free-Tier RPM Limits:** High-concurrency judge demos may trigger upstream HTTP `429` responses; Chaos/fallback routing automatically falls back to `TRACEMEDIC_FALLBACK_MODEL`.
-- **Local Container & Live LLM Scope:** On the deployed Render backend, `GOOGLE_API_KEY` and optional `GITHUB_TOKEN` must be added in the Environment dashboard to enable live Gemini inference (`llm_configured: true`).
+- **Live LLM Upstream Demand Spikes:** During verification, `gemini-4-hydrogen` and `gemini-3.8-flash` returned transient HTTP `503 UNAVAILABLE` spikes; TraceMedic's multi-tier per-thread sticky fallback automatically routed to `google:gemini-3.5-flash-lite` cleanly with full trace visibility.
 - **Frontend `npm audit` note:** `next` and `eslint-config-next` were upgraded to `15.5.31` and `sharp` was patched via `npm audit fix` (**0 critical** advisories). Two remaining advisories (`1 high`, `1 moderate`) trace to `postcss <=8.5.22` bundled inside `next` and require a breaking major upgrade (`next@16.5.3`).
 
 ---
@@ -193,5 +198,5 @@ npm run build
 ---
 
 ## Deployment Notes
-- **`render.yaml`:** Blueprint deploys the Dockerized FastAPI backend (`tracemedic-backend`, `oregon`, free plan) wired to the workspace's existing Render PostgreSQL instance (`sme-fraud-guard-db`) with health check at `/health/ready` and `ALLOWED_ORIGINS=https://tracemedic.vercel.app`.
+- **`render.yaml`:** Blueprint deploys the Dockerized FastAPI backend (`tracemedic-backend`, `oregon`, free plan) backed by `Render Managed PostgreSQL 16` with health check at `/health/ready` and `ALLOWED_ORIGINS=https://tracemedic.vercel.app`.
 - **Frontend (`frontend/`):** Deployed on Vercel (`https://tracemedic.vercel.app`) with `NEXT_PUBLIC_API_URL=https://tracemedic-backend.onrender.com` and `NEXT_PUBLIC_REPO_URL=https://github.com/Safin313-REBORN/TraceMedic`.
