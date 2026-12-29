@@ -434,6 +434,12 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
             on_warning_event=_on_llm_warn,
             model_override=deps.model_override,
         )
+        if outcome.fallback_triggered:
+            await deps.emit(
+                thread_id,
+                "model_status",
+                {"active_model": outcome.model_used, "fallback_active": True},
+            )
 
         brief = IncidentBrief.model_validate(outcome.output)
         tree_set = set(state.get("repo_tree") or [])
@@ -792,6 +798,12 @@ def make_nodes(deps: GraphRuntimeDeps) -> dict[str, Any]:
             on_warning_event=_on_patch_warn,
             model_override=deps.model_override,
         )
+        if outcome.fallback_triggered:
+            await deps.emit(
+                thread_id,
+                "model_status",
+                {"active_model": outcome.model_used, "fallback_active": True},
+            )
 
         patch = CandidatePatch.model_validate(outcome.output)
         edit_errors: list[str] = []

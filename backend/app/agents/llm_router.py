@@ -14,7 +14,13 @@ from pydantic_ai.exceptions import ModelHTTPError
 from app.security.redactor import redact_secrets
 
 logger = logging.getLogger(__name__)
-PER_CALL_TIMEOUT_SECONDS = 45.0
+PER_CALL_TIMEOUT_SECONDS = 30.0
+GOOGLE_EMERGENCY_FALLBACKS = (
+    "google:gemini-3.5-flash-lite",
+    "google:gemini-3.1-flash-lite",
+    "google:gemini-2.5-flash",
+    "google:gemini-2.5-flash-lite",
+)
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -23,6 +29,10 @@ class TokenBudgetExceededError(RuntimeError):
 
 
 class LLMNotConfiguredError(RuntimeError):
+    pass
+
+
+class LLMCallTimeoutError(RuntimeError):
     pass
 
 
@@ -142,8 +152,12 @@ async def run_agent_with_fallback[T: BaseModel](
     attempt_models = [primary]
     if fallback != primary:
         attempt_models.append(fallback)
-    else:
+    elif model_override is not None:
         attempt_models.append(primary)
+    if model_override is None and primary.startswith("google:"):
+        for extra in GOOGLE_EMERGENCY_FALLBACKS:
+            if extra not in attempt_models:
+                attempt_models.append(extra)
 
     retry_attempts = 0
     fallback_triggered = False
@@ -222,7 +236,7 @@ async def run_agent_with_fallback[T: BaseModel](
             ) - 1:
                 retry_attempts += 1
                 fallback_triggered = True
-                delay = 0.25 * (2**idx) + random.uniform(0.03, 0.1)
+                delay = min(1.0, 0.25 * (2**idx)) + random.uniform(0.03, 0.1)
                 logger.warning(
                     "LLM %s on %s (node=%s, status=%s): %s — falling back to %s",
                     "timeout" if is_timeout else "HTTP error",
@@ -249,6 +263,10 @@ async def run_agent_with_fallback[T: BaseModel](
                 status_code,
                 safe_detail,
             )
+            if is_timeout:
+                raise LLMCallTimeoutError(
+                    f"LLM call timed out after {PER_CALL_TIMEOUT_SECONDS}s on {model_name}."
+                ) from exc
             raise
 
     if last_error is not None:
