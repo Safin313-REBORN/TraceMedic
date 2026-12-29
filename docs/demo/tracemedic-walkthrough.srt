@@ -1,0 +1,251 @@
+1
+00:00:00,600 --> 00:00:04,049
+Most AI coding agents demo well on synthetic prompts, then
+
+2
+00:00:04,049 --> 00:00:07,319
+break under real rate limits, untrusted logs, or server
+
+3
+00:00:07,319 --> 00:00:07,854
+restarts.
+
+4
+00:00:07,804 --> 00:00:11,424
+This is TraceMedic—an autonomous incident triage, live
+
+5
+00:00:11,424 --> 00:00:14,507
+vulnerability correlation, and sandboxed patch
+
+6
+00:00:14,507 --> 00:00:17,925
+verification swarm built on LangGraph, Pydantic AI,
+
+7
+00:00:17,925 --> 00:00:19,735
+FastMCP, and PostgreSQL 16.
+
+8
+00:00:19,735 --> 00:00:22,517
+Everything you're seeing runs live—zero mocks, zero
+
+9
+00:00:22,517 --> 00:00:23,663
+fabricated telemetry.
+
+10
+00:00:24,310 --> 00:00:27,597
+Let's run Preset 1 against a real public GitHub issue in
+
+11
+00:00:27,597 --> 00:00:28,830
+pallets/itsdangerous.
+
+12
+00:00:28,780 --> 00:00:32,330
+First, a deterministic non-LLM sanitizer validates the
+
+13
+00:00:32,330 --> 00:00:35,880
+GitHub URL against SSRF and scans the issue before any
+
+14
+00:00:35,880 --> 00:00:36,603
+model runs.
+
+15
+00:00:36,603 --> 00:00:40,132
+Triage then fans out concurrently to both Code Reader and
+
+16
+00:00:40,132 --> 00:00:43,723
+OSV.dev, streaming every span live over Server-Sent Events
+
+17
+00:00:43,723 --> 00:00:47,128
+with its SHA-256 idempotency key and exact token count.
+
+18
+00:00:47,128 --> 00:00:50,072
+Rather than asking the LLM to guess diff line counts,
+
+19
+00:00:50,072 --> 00:00:52,682
+Patch Architect emits structured edits compiled
+
+20
+00:00:52,682 --> 00:00:55,071
+deterministically via Python difflib into a
+
+21
+00:00:55,071 --> 00:00:58,126
+git-apply-valid patch—then verified inside an ephemeral
+
+22
+00:00:58,126 --> 00:01:01,125
+path-jailed sandbox running AST parsing, isolated Ruff
+
+23
+00:01:01,125 --> 00:01:03,847
+linting, and secret scanning in ten milliseconds.
+
+24
+00:01:04,508 --> 00:01:07,570
+Instead of claiming fault tolerance on slides, Chaos Mode
+
+25
+00:01:07,570 --> 00:01:09,397
+lets judges break TraceMedic live.
+
+26
+00:01:09,347 --> 00:01:13,274
+On Preset 2—adeyosemanputra/pygoat—we arm both a 429 rate
+
+27
+00:01:13,274 --> 00:01:16,305
+limit and an untrusted log prompt injection.
+
+28
+00:01:16,305 --> 00:01:19,167
+Before any LLM executes, our deterministic sanitizer
+
+29
+00:01:19,167 --> 00:01:21,920
+strips zero-width Unicode and delimiter breakouts,
+
+30
+00:01:21,920 --> 00:01:25,058
+quarantining five adversarial injection patterns right in
+
+31
+00:01:25,058 --> 00:01:25,608
+the trace.
+
+32
+00:01:25,608 --> 00:01:29,148
+On the first model call, the injected 429 bypasses hidden
+
+33
+00:01:29,148 --> 00:01:32,751
+SDK retry sleeps and triggers a sticky per-thread fallback
+
+34
+00:01:32,751 --> 00:01:35,919
+to Gemini 3.5 Flash-Lite—finishing cleanly in under
+
+35
+00:01:35,919 --> 00:01:37,223
+twenty-seven seconds.
+
+36
+00:01:37,223 --> 00:01:40,454
+Meanwhile, our parallel OSV.dev auditor queries
+
+37
+00:01:40,454 --> 00:01:44,235
+requirements.txt live, surfacing ten real PyPI security
+
+38
+00:01:44,235 --> 00:01:46,847
+advisories linked straight to OSV.dev.
+
+39
+00:01:47,490 --> 00:01:50,787
+When a patch touches protected paths, exceeds forty lines,
+
+40
+00:01:50,787 --> 00:01:53,685
+or flags high-severity advisories, TraceMedic never
+
+41
+00:01:53,685 --> 00:01:54,481
+auto-approves.
+
+42
+00:01:54,431 --> 00:01:57,356
+Our deterministic Policy Gate suspends execution via
+
+43
+00:01:57,356 --> 00:02:00,562
+LangGraph interrupt, persisting exact state to PostgreSQL
+
+44
+00:02:00,562 --> 00:02:03,037
+with strict msgpack deserialization enabled.
+
+45
+00:02:03,037 --> 00:02:06,053
+Watch what happens when we hard-refresh the browser—the
+
+46
+00:02:06,053 --> 00:02:09,069
+entire checkpoint, trace waterfall, and approval banner
+
+47
+00:02:09,069 --> 00:02:12,139
+hydrate straight from PostgreSQL, surviving both reloads
+
+48
+00:02:12,139 --> 00:02:13,291
+and backend restarts.
+
+49
+00:02:13,291 --> 00:02:16,299
+Clicking Approve resumes the graph cleanly via Command
+
+50
+00:02:16,299 --> 00:02:19,306
+resume, guarded by an atomic SQL lock that returns 409
+
+51
+00:02:19,306 --> 00:02:21,980
+Conflict against duplicate submits, and produces
+
+52
+00:02:21,980 --> 00:02:25,043
+downloadable git-apply diffs, Markdown postmortems, and
+
+53
+00:02:25,043 --> 00:02:25,990
+full JSON traces.
+
+54
+00:02:26,656 --> 00:02:30,265
+Under the hood, TraceMedic exposes four read-only FastMCP
+
+55
+00:02:30,265 --> 00:02:33,811
+tools behind the same SSRF and rate-limit wall, enforces
+
+56
+00:02:33,811 --> 00:02:37,420
+strict CSP and HSTS headers, and ships with fifty passing
+
+57
+00:02:37,420 --> 00:02:40,459
+tests against real PostgreSQL—including fourteen
+
+58
+00:02:40,459 --> 00:02:44,005
+adversarial Red-Team tests covering diff path-traversal,
+
+59
+00:02:44,005 --> 00:02:45,651
+XSS, and secret scrubbing.
+
+60
+00:02:46,310 --> 00:02:49,673
+TraceMedic is live right now with zero sign-up required,
+
+61
+00:02:49,673 --> 00:02:52,977
+plus a 60-second judge verification guide in our GitHub
+
+62
+00:02:52,977 --> 00:02:53,397
+README.
+
+63
+00:02:53,347 --> 00:02:54,538
+Thanks for watching.
