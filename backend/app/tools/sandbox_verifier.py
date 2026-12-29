@@ -253,6 +253,9 @@ async def _run_ruff(file_path: Path) -> tuple[bool, list[dict[str, Any]], str]:
         proc = await asyncio.create_subprocess_exec(
             ruff_bin,
             "check",
+            "--isolated",
+            "--select=E,F",
+            "--ignore=E501",
             "--output-format=json",
             str(file_path),
             stdout=asyncio.subprocess.PIPE,

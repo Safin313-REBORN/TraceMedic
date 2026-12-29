@@ -14,7 +14,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from app.security.redactor import redact_secrets
 
 logger = logging.getLogger(__name__)
-PER_CALL_TIMEOUT_SECONDS = 30.0
+PER_CALL_TIMEOUT_SECONDS = 20.0
 GOOGLE_EMERGENCY_FALLBACKS = (
     "google:gemini-3.5-flash-lite",
     "google:gemini-3.1-flash-lite",
@@ -49,10 +49,11 @@ class LLMCallOutcome:
 
 
 class Chaos429Tracker:
-    """Tracks one-shot chaos 429 injection per thread_id."""
+    """Tracks one-shot chaos 429 injection and sticky healthy fallback model per thread_id."""
 
     def __init__(self) -> None:
         self._fired: set[str] = set()
+        self._sticky_model: dict[str, str] = {}
 
     def should_inject(self, thread_id: str, enabled: bool) -> bool:
         if not enabled or thread_id in self._fired:
@@ -60,8 +61,15 @@ class Chaos429Tracker:
         self._fired.add(thread_id)
         return True
 
+    def get_sticky_model(self, thread_id: str) -> str | None:
+        return self._sticky_model.get(thread_id)
+
+    def set_sticky_model(self, thread_id: str, model_name: str) -> None:
+        self._sticky_model[thread_id] = model_name
+
     def clear(self, thread_id: str) -> None:
         self._fired.discard(thread_id)
+        self._sticky_model.pop(thread_id, None)
 
 
 def normalize_model_name(model_name: str) -> str:
@@ -158,6 +166,11 @@ async def run_agent_with_fallback[T: BaseModel](
         for extra in GOOGLE_EMERGENCY_FALLBACKS:
             if extra not in attempt_models:
                 attempt_models.append(extra)
+    if model_override is None and chaos_tracker is not None and not inject_429:
+        sticky = chaos_tracker.get_sticky_model(thread_id)
+        if sticky and sticky in attempt_models:
+            attempt_models.remove(sticky)
+            attempt_models.insert(0, sticky)
 
     retry_attempts = 0
     fallback_triggered = False
@@ -210,6 +223,9 @@ async def run_agent_with_fallback[T: BaseModel](
                     f"Run token budget exceeded after {node_name} "
                     f"({tokens_used_so_far + tot}/{max_run_tokens} tokens)."
                 )
+
+            if (fallback_triggered or is_fallback_attempt) and chaos_tracker is not None:
+                chaos_tracker.set_sticky_model(thread_id, model_name)
 
             return LLMCallOutcome(
                 output=output,
